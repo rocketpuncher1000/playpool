@@ -63,6 +63,7 @@ import {
 } from '@/lib/storage';
 import { toast } from '@/lib/toast';
 import { fetchMediaDetail } from '@/lib/api';
+import { formatResumeClock, newStartSeekState, pickResumeProvider, shouldSendStartSeek } from '@/lib/resume';
 import {
   adjacentEpisode,
   isEpisodeOutro,
@@ -81,6 +82,7 @@ import { clampBoost, getSavedBoost, saveBoost, type BoostStatus } from '@/lib/vo
 import { HigSwitch } from './HigSwitch';
 import { BrandLoader } from './BrandLoader';
 import { PlayerChrome, type PlayerChromeProps } from './PlayerChrome';
+import { useCast } from './CastGuide';
 import { PlayerEpisodeCatalog } from './PlayerEpisodeCatalog';
 import { PlayerPlaybackBar } from './PlayerPlaybackBar';
 import { SourceSelect } from './SourceSelect';
@@ -175,6 +177,12 @@ export function MultiSourcePlayer({
   }, []);
 
   const [playerMode, setPlayerMode] = useState<'embed' | 'hls'>('embed');
+  // HLS.js Direct plays in a <video> we own, which can be handed to the browser's cast picker; an embed can't.
+  const hlsVideoRef = useRef<HTMLVideoElement | null>(null);
+  const playerModeRef = useRef(playerMode);
+  playerModeRef.current = playerMode;
+  const getCastVideo = useCallback(() => (playerModeRef.current === 'hls' ? hlsVideoRef.current : null), []);
+  const { cast, guide: castGuide } = useCast(getCastVideo);
   const [selectedProvider, setSelectedProvider] = useState<EmbedProviderId>(
     initialPrefs.preferredProvider
   );
@@ -292,7 +300,7 @@ export function MultiSourcePlayer({
   };
   const lastProgressRef = useRef({ seconds: 0, duration: 0 });
   const lastSaveAtRef = useRef(0);
-  const startSeekDoneRef = useRef(false);
+  const startSeekRef = useRef(newStartSeekState());
 
   // Records the latest position, writing to storage at most every 5 seconds (and once more on close).
   const persistProgress = useCallback((seconds: number, duration: number, force = false) => {
@@ -422,13 +430,31 @@ export function MultiSourcePlayer({
     [persistProgress]
   );
 
+  // Backgrounding the app or closing the tab never unmounts React, so the last few seconds would be lost
+  // (and a swiped-away Android app is killed without any further callback). Save as soon as the page hides.
+  useEffect(() => {
+    const flush = () => {
+      const { seconds, duration } = lastProgressRef.current;
+      if (seconds >= 5) persistProgress(seconds, duration, true);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, [persistProgress]);
+
   // Reset per-frame telemetry & close any active PiP when switching provider / episode / reloading
   useEffect(() => {
     setCompanionStats(EMPTY_TELEMETRY);
     setHijacksDetected(0);
     setEmbedMediaState(null);
     setSubtitleOffset(0);
-    startSeekDoneRef.current = false;
+    startSeekRef.current = newStartSeekState();
     setBoostStatus('idle');
     capturedTracksRef.current = [];
     setCapturedSubs([]);
@@ -510,6 +536,33 @@ export function MultiSourcePlayer({
     if (!recommendedProviderId || !recommendedUsable || userPickedProviderRef.current) return;
     setSelectedProvider(recommendedProviderId);
   }, [recommendedProviderId, recommendedUsable, mediaKey]);
+
+  // A saved spot only helps if the server can start there. Without the Shield, most servers ignore the
+  // position and start from 0:00, so say so, and move to one that can unless the viewer chose this one.
+  const resumeNoticeRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (startAt <= 0 || playerMode !== 'embed' || companion.active || providers.length === 0) return;
+    if (resumeNoticeRef.current === mediaKey) return;
+    const current = providers.find((p) => p.id === selectedProvider);
+    // Let the availability and anime-recommendation effects settle on a server first.
+    if (!current || !current.available) return;
+    if (recommendedProviderId && recommendedUsable && !userPickedProviderRef.current && current.id !== recommendedProviderId) return;
+    if (START_AT_PROVIDERS.has(current.id)) return;
+    resumeNoticeRef.current = mediaKey;
+    const clock = formatResumeClock(startAt);
+    const target = pickResumeProvider(providers, current.id, START_AT_PROVIDERS, applySandbox);
+    const targetName = providers.find((p) => p.id === target)?.name;
+    if (target && targetName && !userPickedProviderRef.current && !recommendedProviderId) {
+      setSelectedProvider(target);
+      toast.info(`Resuming at ${clock}`, `${targetName} can start from your saved spot; ${current.name} can't.`, 5200);
+    } else {
+      toast.warning(
+        `${current.name} can't jump to ${clock}`,
+        targetName ? `Switch to ${targetName} to continue where you left off.` : 'Use a server such as VidLink, or install PlayPool Shield.',
+        6000
+      );
+    }
+  }, [startAt, playerMode, companion.active, providers, selectedProvider, mediaKey, applySandbox, recommendedProviderId, recommendedUsable]);
 
   const [sandboxNoticeDismissed, setSandboxNoticeDismissed] = useState(false);
   useEffect(() => setSandboxNoticeDismissed(false), [mediaKey, selectedProvider]);
@@ -690,15 +743,13 @@ export function MultiSourcePlayer({
         });
 
         // Providers without a start-time URL option are seeked to the saved position through the extension.
+        // The request repeats until the embed reports it reached the saved spot (see shouldSendStartSeek).
         const cur = latestRef.current;
         if (
-          !startSeekDoneRef.current &&
           cur.companionActive &&
           !cur.providerHandlesStartAt &&
-          cur.startAt > 0 &&
-          mediaState.currentTime < 5
+          shouldSendStartSeek(startSeekRef.current, mediaState, cur.startAt, now)
         ) {
-          startSeekDoneRef.current = true;
           try {
             (activeMediaWindowRef.current ?? iframeRef.current?.contentWindow)?.postMessage(
               { type: 'PLAYPOOL_PLAYER_CMD', action: 'seek', time: cur.startAt },
@@ -1641,6 +1692,7 @@ export function MultiSourcePlayer({
         <PlayerChrome
           {...chrome}
           onOpenSettings={() => setSettingsOpen(true)}
+          onCast={() => void cast()}
           episodes={episodeCatalog ? {
             panelId: episodePanelId,
             open: episodesOpen,
@@ -1711,6 +1763,7 @@ export function MultiSourcePlayer({
           onEnded={handlePlaybackEnd}
           videoLocked={videoLocked}
           playbackBar={playbackBar}
+          videoElementRef={hlsVideoRef}
         />
         </Suspense>
       ) : (
@@ -1796,6 +1849,7 @@ export function MultiSourcePlayer({
         </div>
       )}
     </div>
+    {castGuide}
     {showEpisodeCatalog && episodeCatalog && episodeCatalogState !== 'closed' && (
       <PlayerEpisodeCatalog
         id={episodePanelId}

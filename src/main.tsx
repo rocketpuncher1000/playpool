@@ -8,6 +8,8 @@ import { installHostPopupGuard } from './lib/adShieldClient';
 import { applyMotionPreference, getPreferences } from './lib/storage';
 import { installScrollState } from './lib/scrollState';
 import { applyTheme } from './lib/theme';
+import { installKeyboardInsets } from './lib/keyboard';
+import { installLayoutMode } from './lib/layoutMode';
 import '@fontsource/cinzel/600.css';
 import '@fontsource/cinzel/700.css';
 import '@fontsource/bangers/400.css';
@@ -21,6 +23,8 @@ const bootPrefs = getPreferences();
 applyMotionPreference(bootPrefs.fluidAnimations, bootPrefs.renderQuality);
 applyTheme(bootPrefs.theme);
 installScrollState();
+installLayoutMode();
+installKeyboardInsets();
 initPwa();
 
 if (Capacitor.getPlatform() === 'android') {

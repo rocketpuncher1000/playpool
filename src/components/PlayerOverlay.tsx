@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { createPortal } from 'react-dom';
 import { registerBackHandler } from '@/lib/backHandlers';
 import { isNative, lockOrientation, setImmersive, unlockOrientation } from '@/lib/native';
+import { isTyping } from '@/lib/keyboard';
 
 export interface PlayerOverlayContext {
   isFullscreen: boolean;
@@ -18,6 +19,16 @@ interface OrientationApi {
 
 function orientationApi(): OrientationApi | null {
   return typeof screen !== 'undefined' && screen.orientation ? (screen.orientation as unknown as OrientationApi) : null;
+}
+
+/**
+ * Whether the device is held wider than tall. The window is normally the best signal, but while the soft
+ * keyboard is up a portrait phone's window can be shorter than it is wide, so ask the screen instead.
+ */
+function isDeviceLandscape(): boolean {
+  const type = typeof screen !== 'undefined' ? screen.orientation?.type : undefined;
+  if (type && isTyping()) return type.startsWith('landscape');
+  return window.innerWidth > window.innerHeight;
 }
 
 interface PlayerOverlayProps {
@@ -38,7 +49,7 @@ export function PlayerOverlay({ title, onClose, children }: PlayerOverlayProps) 
   const [nativeFullscreen, setNativeFullscreen] = useState(isNative());
   const isFullscreen = isNative() ? nativeFullscreen : domFullscreen;
   const [forcedLandscape, setForcedLandscape] = useState(false);
-  const [deviceLandscape, setDeviceLandscape] = useState(() => window.innerWidth > window.innerHeight);
+  const [deviceLandscape, setDeviceLandscape] = useState(isDeviceLandscape);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -109,7 +120,7 @@ export function PlayerOverlay({ title, onClose, children }: PlayerOverlayProps) 
 
   useEffect(() => {
     const onResize = () => {
-      const landscape = window.innerWidth > window.innerHeight;
+      const landscape = isDeviceLandscape();
       setDeviceLandscape(landscape);
       if (landscape) setForcedLandscape(false);
     };

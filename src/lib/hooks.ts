@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
+import { isTyping } from './keyboard';
 
 export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() =>
@@ -53,4 +54,42 @@ export function useHideOnScrollDown(options?: { threshold?: number; topOffset?: 
   }, [threshold, topOffset]);
 
   return hidden;
+}
+
+/**
+ * Dismisses a floating popover when the page moves out from under it (rotation, scrolling the page behind it).
+ * The soft keyboard also fires resize and scroll events, the latter when the browser scrolls the focused field
+ * into view. A popover with a text field in it must survive those, otherwise opening the keyboard closes the
+ * very field being typed in and the keyboard goes away with it.
+ */
+export function useDismissOnViewportChange(
+  open: boolean,
+  close: () => void,
+  inside: ReadonlyArray<RefObject<Element | null>>,
+): void {
+  useEffect(() => {
+    if (!open) return;
+    let width = window.innerWidth;
+    const onResize = () => {
+      const widthChanged = window.innerWidth !== width;
+      width = window.innerWidth;
+      // Height-only changes while typing are the keyboard.
+      if (isTyping() && !widthChanged) return;
+      close();
+    };
+    const onScroll = (event: Event) => {
+      if (isTyping()) return;
+      const target = event.target;
+      if (target instanceof Node && inside.some((ref) => ref.current?.contains(target))) return;
+      close();
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+    // inside holds stable refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, close]);
 }
