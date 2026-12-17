@@ -1691,11 +1691,7 @@ export function MultiSourcePlayer({
           mediaKey={mediaKey}
           posterUrl={media.backdropUrl ?? media.posterUrl}
           refererHint={activeHlsReferer}
-          initialTimeSeconds={
-            embedMediaState?.currentTime && embedMediaState.currentTime > 3
-              ? Math.floor(embedMediaState.currentTime)
-              : startRef.current.value
-          }
+          initialTimeSeconds={startRef.current.value}
           capturedStreams={capturedHlsStreams}
           capturedSubtitles={capturedSubs}
           subtitleLookup={
