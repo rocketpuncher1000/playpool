@@ -36,6 +36,7 @@ import { THEMES } from '@/lib/theme';
 import { HigSwitch } from '@/components/HigSwitch';
 import { InstallAppCard } from '@/components/InstallAppCard';
 import { AppVersionsCard } from '@/components/AppVersionsCard';
+import { SoundTestCard } from '@/components/SoundTestCard';
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -122,6 +123,7 @@ export function SettingsPage() {
 
       <InstallAppCard />
       <AppVersionsCard />
+      <SoundTestCard />
 
       {/* 1. Browser Protections & Playback Preferences */}
       <section className="space-y-2.5">

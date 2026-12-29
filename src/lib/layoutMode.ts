@@ -32,7 +32,8 @@ export function installLayoutMode(): () => void {
   };
   const settle = () => {
     window.clearTimeout(timer);
-    timer = window.setTimeout(update, 150);
+    // Long enough for the keyboard to finish closing; sooner, the viewport can still be short.
+    timer = window.setTimeout(update, 400);
   };
 
   apply();

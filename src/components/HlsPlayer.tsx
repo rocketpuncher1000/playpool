@@ -103,6 +103,8 @@ export function HlsPlayer({
   // position never tears down a stream that is already playing.
   const resumeRef = useRef(initialTimeSeconds);
   resumeRef.current = initialTimeSeconds;
+  // Where each torn-down stream had got to. hls.destroy() resets the <video> to 0, so it is noted beforehand.
+  const reachedRef = useRef({ url: '', seconds: 0 });
 
   const normalizedInitial = initialUrl?.trim() || '';
   const [streamUrl, setStreamUrl] = useState<string>(normalizedInitial);
@@ -311,7 +313,12 @@ export function HlsPlayer({
     }
 
     // A stream that is being retried (proxy relay, reload) continues from where it was, not from the saved spot.
-    const resumeAt = video.currentTime > MIN_RESUME_SECONDS ? video.currentTime : resumeRef.current;
+    const reached = reachedRef.current;
+    const resumeAt = reached.url === streamUrl ? reached.seconds : resumeRef.current;
+    // A stream that failed before playing anything keeps the position noted earlier.
+    const notePosition = () => {
+      if (video.currentTime > MIN_RESUME_SECONDS) reachedRef.current = { url: streamUrl, seconds: video.currentTime };
+    };
 
     // The duration is only known once metadata has loaded, so that is the earliest the saved position
     // can be checked against the end of the video.
@@ -361,6 +368,7 @@ export function HlsPlayer({
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (!data.fatal) return;
+        if (data.type !== Hls.ErrorTypes.MEDIA_ERROR) notePosition();
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
           // Automatic CORS / Referer failover through PlayPool's SSRF-safe HLS proxy relay
           if (!useProxyRelay && !autoProxyTried) {
@@ -384,6 +392,7 @@ export function HlsPlayer({
 
       return () => {
         video.removeEventListener('loadedmetadata', seekOnReady);
+        notePosition();
         hls.destroy();
         hlsRef.current = null;
       };
@@ -392,6 +401,7 @@ export function HlsPlayer({
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = playbackSource;
       return () => {
+        notePosition();
         video.removeEventListener('loadedmetadata', seekOnReady);
       };
     }
@@ -679,6 +689,8 @@ export function HlsPlayer({
                 value={boost.value}
                 onChange={boost.setValue}
                 status={boost.status}
+                voice={boost.voice}
+                onVoiceChange={boost.setVoice}
               />
               <button
                 type="button"

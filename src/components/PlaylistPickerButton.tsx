@@ -43,7 +43,7 @@ export function PlaylistPickerButton({ media }: PlaylistPickerButtonProps) {
     } else if (spaceBelow >= 360 || spaceBelow >= rect.top) {
       setAnchor({ left, top: rect.bottom + 8, maxHeight: Math.max(200, spaceBelow - 16) });
     } else {
-      setAnchor({ left, bottom: viewport - rect.top + 8, maxHeight: Math.max(200, rect.top - 16) });
+      setAnchor({ left, bottom: window.innerHeight - rect.top + 8, maxHeight: Math.max(200, rect.top - 16) });
     }
   }, []);
 

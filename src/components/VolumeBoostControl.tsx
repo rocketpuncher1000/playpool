@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Volume2, X } from 'lucide-react';
 import { useMediaQuery } from '@/lib/hooks';
+import { HigSwitch } from './HigSwitch';
 import {
   BOOST_PRESETS,
   MAX_BOOST,
@@ -19,6 +20,12 @@ interface VolumeBoostControlProps {
   value: number;
   onChange: (value: number) => void;
   status: BoostStatus;
+  voice: boolean;
+  onVoiceChange: (on: boolean) => void;
+  /** Highest gain this player can reach; lower for an older Shield. */
+  max?: number;
+  /** Shown under the slider, e.g. that a newer Shield unlocks more. */
+  note?: string | null;
   /** When set, the control explains why boosting is unavailable and the slider is disabled. */
   unavailableReason?: string | null;
   /** Buttons shown with the unavailable reason, e.g. install the extension or switch players. */
@@ -48,20 +55,26 @@ function BoostPanel({
   value,
   onChange,
   status,
+  voice,
+  onVoiceChange,
+  max = MAX_BOOST,
+  note,
   unavailableReason,
   unavailableActions,
   onClose,
 }: VolumeBoostControlProps & { onClose?: () => void }) {
   const copy = STATUS_COPY[status];
   const disabled = Boolean(unavailableReason);
-  const pct = ((value - MIN_BOOST) / (MAX_BOOST - MIN_BOOST)) * 100;
+  const pct = ((value - MIN_BOOST) / (max - MIN_BOOST)) * 100;
+  // A server that can't be amplified offers the same way out as a missing Shield.
+  const showActions = disabled || status === 'unsupported';
 
   return (
     <div className="space-y-3.5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[13px] font-semibold text-(--c-white)">Volume boost</p>
-          <p className="text-[11.5px] text-(--c-sub)/60">Amplifies audio beyond 100%, up to 200%.</p>
+          <p className="text-[11.5px] text-(--c-sub)/60">Amplifies audio beyond 100%, up to {formatBoost(max)}.</p>
         </div>
         {onClose && (
           <button
@@ -93,7 +106,7 @@ function BoostPanel({
       <input
         type="range"
         min={MIN_BOOST * 100}
-        max={MAX_BOOST * 100}
+        max={max * 100}
         step={5}
         value={Math.round(value * 100)}
         disabled={disabled}
@@ -107,7 +120,7 @@ function BoostPanel({
       />
 
       <div className="grid grid-cols-5 gap-1.5">
-        {BOOST_PRESETS.map((p) => (
+        {BOOST_PRESETS.filter((p) => p <= max).map((p) => (
           <button
             key={p}
             type="button"
@@ -124,30 +137,31 @@ function BoostPanel({
         ))}
       </div>
 
-      {unavailableReason ? (
-        <div className="space-y-2.5">
-          <p className="rounded-[12px] bg-(--c-orange)/10 px-3 py-2 text-[12px] leading-snug text-(--c-orange)">
-            {unavailableReason}
-          </p>
-          {unavailableActions?.map((action) => (
-            <button
-              key={action.label}
-              type="button"
-              onClick={action.onClick}
-              className={`hig-press w-full rounded-full py-2 text-[13px] font-semibold ${
-                action.primary ? 'hig-btn-opal' : 'hig-pill text-(--c-sub)'
-              }`}
-            >
-              {action.label}
-            </button>
-          ))}
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-[13px] font-semibold text-(--c-white)">Voice boost</p>
+          <p className="text-[11.5px] text-(--c-sub)/60">Lifts dialogue over music and rumble.</p>
         </div>
+        <HigSwitch
+          checked={voice}
+          onChange={(on: boolean) => {
+            if (!disabled) onVoiceChange(on);
+          }}
+          ariaLabel="Toggle voice boost"
+        />
+      </div>
+
+      {note && !disabled && <p className="text-[11.5px] leading-snug text-(--c-orange)">{note}</p>}
+
+      {unavailableReason ? (
+        <p className="rounded-[12px] bg-(--c-orange)/10 px-3 py-2 text-[12px] leading-snug text-(--c-orange)">
+          {unavailableReason}
+        </p>
       ) : (
         <>
-          {value > 1.5 && (
+          {value > 2 && (
             <p className="text-[11.5px] leading-snug text-(--c-sub)/60">
-              Above 150% loud scenes can distort. A built-in limiter softens peaks, but lower it if
-              the sound crackles.
+              Above 200% the limiter holds loud scenes down, so they can sound flat. Lower it if the sound crackles.
             </p>
           )}
           {copy && (
@@ -157,15 +171,29 @@ function BoostPanel({
           )}
         </>
       )}
+
+      {showActions &&
+        unavailableActions?.map((action) => (
+          <button
+            key={action.label}
+            type="button"
+            onClick={action.onClick}
+            className={`hig-press w-full rounded-full py-2 text-[13px] font-semibold ${
+              action.primary ? 'hig-btn-opal' : 'hig-pill text-(--c-sub)'
+            }`}
+          >
+            {action.label}
+          </button>
+        ))}
     </div>
   );
 }
 
 export function VolumeBoostControl(props: VolumeBoostControlProps) {
-  const { value, status, unavailableReason } = props;
+  const { value, status, voice, unavailableReason } = props;
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -182,9 +210,9 @@ export function VolumeBoostControl(props: VolumeBoostControlProps) {
       const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
       const spaceBelow = window.innerHeight - rect.bottom;
       setAnchor(
-        spaceBelow >= 380 || spaceBelow >= rect.top
-          ? { left, top: rect.bottom + 8 }
-          : { left, bottom: window.innerHeight - rect.top + 8 }
+        spaceBelow >= 460 || spaceBelow >= rect.top
+          ? { left, top: rect.bottom + 8, maxHeight: spaceBelow - 16 }
+          : { left, bottom: window.innerHeight - rect.top + 8, maxHeight: rect.top - 16 }
       );
     }
     setOpen(true);
@@ -204,16 +232,20 @@ export function VolumeBoostControl(props: VolumeBoostControlProps) {
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
     window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, { passive: true, capture: true });
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && popoverRef.current?.contains(e.target)) return;
+      close();
+    };
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     return () => {
       document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [open, isMobile]);
 
-  const boosting = value > MIN_BOOST && !unavailableReason;
+  const boosting = (value > MIN_BOOST || voice) && !unavailableReason;
   const failing = boosting && (status === 'blocked' || status === 'unsupported');
 
   return (
@@ -223,7 +255,7 @@ export function VolumeBoostControl(props: VolumeBoostControlProps) {
         onClick={toggle}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title="Volume boost (up to 200%)"
+        title="Volume boost"
         className={`hig-pill hig-press inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold ${
           failing
             ? 'text-(--c-orange)'
@@ -233,7 +265,7 @@ export function VolumeBoostControl(props: VolumeBoostControlProps) {
         }`}
       >
         <Volume2 className="h-3.5 w-3.5" />
-        <span className={boosting ? '' : 'max-sm:hidden'}>{boosting ? formatBoost(value) : 'Boost'}</span>
+        <span className={boosting ? '' : 'max-sm:hidden'}>{boosting ? (value > MIN_BOOST ? formatBoost(value) : 'Voice') : 'Boost'}</span>
       </button>
 
       {open &&
@@ -244,8 +276,8 @@ export function VolumeBoostControl(props: VolumeBoostControlProps) {
             ref={popoverRef}
             role="dialog"
             aria-label="Volume boost"
-            style={{ left: anchor.left, top: anchor.top, bottom: anchor.bottom }}
-            className="hig-frosted-popover hig-popover-enter fixed z-[100] w-[19rem] rounded-[18px] p-4"
+            style={{ left: anchor.left, top: anchor.top, bottom: anchor.bottom, maxHeight: anchor.maxHeight }}
+            className="hig-frosted-popover hig-popover-enter fixed z-[100] w-[19rem] overflow-y-auto rounded-[18px] p-4"
           >
             <BoostPanel {...props} />
           </div>,
@@ -264,7 +296,7 @@ export function VolumeBoostControl(props: VolumeBoostControlProps) {
               aria-modal="true"
               aria-label="Volume boost"
               onClick={(e) => e.stopPropagation()}
-              className="hig-frosted-popover hig-sheet-enter w-full rounded-t-[28px] px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-3"
+              className="hig-frosted-popover hig-sheet-enter max-h-[85dvh] w-full overflow-y-auto rounded-t-[28px] px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-3"
             >
               <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-(--c-white)/25" />
               <BoostPanel {...props} onClose={() => setOpen(false)} />

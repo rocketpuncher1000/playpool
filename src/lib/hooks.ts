@@ -1,9 +1,23 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
 import { isTyping } from './keyboard';
 
-/** Matches the `side` variant in index.css. */
-export const SIDE_LAYOUT_QUERY =
-  '((min-width: 1024px) and (min-height: 480px)), ((min-width: 768px) and (min-height: 600px) and (orientation: landscape))';
+function subscribeLayout(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-layout'] });
+  return () => observer.disconnect();
+}
+
+/**
+ * True while the sidebar shell is showing. Reads html[data-layout] (see layoutMode.ts), the same value the CSS
+ * uses, so it doesn't change just because the soft keyboard shrank the viewport.
+ */
+export function useSideLayout(): boolean {
+  return useSyncExternalStore(
+    subscribeLayout,
+    () => document.documentElement.dataset.layout === 'side',
+    () => false,
+  );
+}
 
 export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() =>

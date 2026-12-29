@@ -27,6 +27,7 @@ import type {
 } from '@shared/types';
 import {
   attachPopunderDetector,
+  companionSupportsEnhancedBoost,
   companionSupportsVolumeBoost,
   isFromPlaybackFrame,
   parseCapturedHlsStream,
@@ -78,7 +79,16 @@ import {
 const HlsPlayer = lazy(() => import('./HlsPlayer').then((m) => ({ default: m.HlsPlayer })));
 import { VolumeBoostControl } from './VolumeBoostControl';
 import { isNative } from '@/lib/native';
-import { clampBoost, getSavedBoost, saveBoost, type BoostStatus } from '@/lib/volumeBoost';
+import {
+  LEGACY_MAX_BOOST,
+  MAX_BOOST,
+  clampBoost,
+  getSavedBoost,
+  getSavedVoice,
+  saveBoost,
+  saveVoice,
+  type BoostStatus,
+} from '@/lib/volumeBoost';
 import { createResumeGuard } from '@/lib/resumeGuard';
 import { HigSwitch } from './HigSwitch';
 import { BrandLoader } from './BrandLoader';
@@ -86,6 +96,7 @@ import { PlayerChrome, type PlayerChromeProps } from './PlayerChrome';
 import { useCast } from './CastGuide';
 import { PlayerEpisodeCatalog } from './PlayerEpisodeCatalog';
 import { PlayerPlaybackBar } from './PlayerPlaybackBar';
+import { PlayerSidePanel } from './PlayerSidePanel';
 import { SourceSelect } from './SourceSelect';
 
 /** Providers whose embed URL accepts ?startAt=<seconds>. */
@@ -209,8 +220,14 @@ export function MultiSourcePlayer({
   const aniSkipIntervals = aniSkip?.key === aniSkipKey ? aniSkip.intervals : EMPTY_SKIP_INTERVALS;
   const [pipOpen, setPipOpen] = useState<boolean>(false);
   const [subtitleOffset, setSubtitleOffset] = useState<number>(0);
-  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [settingsState, setSettingsState] = useState<'closed' | 'open' | 'closing'>('closed');
+  const settingsOpen = settingsState === 'open';
+  const closeSettings = useCallback(() => setSettingsState('closing'), []);
+  const finishSettingsClose = useCallback(() => {
+    setSettingsState((state) => state === 'closing' ? 'closed' : state);
+  }, []);
   const [boost, setBoost] = useState<number>(getSavedBoost);
+  const [voiceBoost, setVoiceBoost] = useState(getSavedVoice);
   const [boostStatus, setBoostStatus] = useState<BoostStatus>('idle');
   const [hijacksDetected, setHijacksDetected] = useState<number>(0);
   const [lastSyncedSeconds, setLastSyncedSeconds] = useState<number | null>(null);
@@ -909,29 +926,41 @@ export function MultiSourcePlayer({
   // inside that frame) can amplify them. HLS.js Direct boosts natively on the site instead.
   const boostSupported = companionSupportsVolumeBoost(companion);
 
+  // Older Shields stop at 200% and have no voice boost.
+  const enhancedBoost = companionSupportsEnhancedBoost(companion);
+  const maxBoost = enhancedBoost ? MAX_BOOST : LEGACY_MAX_BOOST;
+
   const sendBoost = useCallback(
-    (gain: number) => {
-      sendToActiveEmbed({ type: 'PLAYPOOL_PLAYER_CMD', action: 'setVolumeBoost', gain });
+    (gain: number, voice: boolean) => {
+      sendToActiveEmbed({ type: 'PLAYPOOL_PLAYER_CMD', action: 'setVolumeBoost', gain, voice });
     },
     [sendToActiveEmbed]
   );
 
   // Players load late and swap servers/episodes, so re-announce the boost a few times after each load.
   useEffect(() => {
-    if (!boostSupported || boost <= 1) return;
-    const timers = [600, 1800, 4500, 9000].map((ms) => window.setTimeout(() => sendBoost(boost), ms));
+    if (!boostSupported || (boost <= 1 && !(voiceBoost && enhancedBoost))) return;
+    const timers = [600, 1800, 4500, 9000].map((ms) => window.setTimeout(() => sendBoost(boost, voiceBoost), ms));
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [boost, boostSupported, sendBoost, iframeKey, selectedProvider, season, episode, audio]);
+  }, [boost, voiceBoost, enhancedBoost, boostSupported, sendBoost, iframeKey, selectedProvider, season, episode, audio]);
 
   const handleBoostChange = (value: number) => {
     const next = clampBoost(value);
     setBoost(next);
     saveBoost(next);
-    if (boostSupported) sendBoost(next);
+    if (boostSupported) sendBoost(next, voiceBoost);
+  };
+
+  const handleVoiceChange = (on: boolean) => {
+    setVoiceBoost(on);
+    saveVoice(on);
+    if (boostSupported) sendBoost(boost, on);
   };
 
   const openShieldSetup = () => {
     setShowCompanionSetup(true);
+    // In the full-screen player the setup card lives in the settings panel.
+    if (immersive) setSettingsState('open');
     window.setTimeout(
       () =>
         document
@@ -1052,9 +1081,13 @@ export function MultiSourcePlayer({
 
   const boostNotice = (
     <VolumeBoostControl
-      value={boost}
+      value={Math.min(boost, maxBoost)}
       onChange={handleBoostChange}
       status={boostStatus}
+      voice={voiceBoost && enhancedBoost}
+      onVoiceChange={handleVoiceChange}
+      max={maxBoost}
+      note={boostSupported && !enhancedBoost ? 'Update PlayPool Shield to reach 300% and use voice boost.' : null}
       unavailableReason={
         !companion.active
           ? 'Boosting an embedded server needs the PlayPool Shield extension or userscript, because the video plays inside another site’s page. HLS.js Direct boosts with no install.'
@@ -1191,13 +1224,13 @@ export function MultiSourcePlayer({
   );
 
   const panels = (
-          <div className="space-y-3">
+          <div className="@container space-y-3">
           {/* Flat Frosted Server Switcher */}
           <div className="hig-frosted rounded-[16px] p-3.5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-              <div className="flex min-w-0 max-w-full items-center gap-2 overflow-x-auto pb-0.5 hide-scrollbar sm:flex-wrap sm:overflow-visible sm:pb-0">
+            <div className="flex flex-col gap-3 @min-[600px]:flex-row @min-[600px]:flex-wrap @min-[600px]:items-center @min-[600px]:justify-between">
+              <div className="flex min-w-0 max-w-full flex-col gap-2 @min-[600px]:flex-row @min-[600px]:flex-wrap @min-[600px]:items-center">
                 <span className="shrink-0 text-[12px] font-medium text-(--c-label)/50">Source</span>
-                <div className="hig-segmented inline-flex max-w-full shrink-0 rounded-[11px] p-0.5 sm:min-w-0 sm:shrink sm:flex-wrap">
+                <div className="hig-segmented grid w-full grid-cols-2 rounded-[11px] p-0.5 @min-[600px]:inline-flex @min-[600px]:w-auto @min-[600px]:min-w-0 @min-[600px]:flex-wrap">
                   {providers.map((provider) => {
                     const isActive = activeProvider?.id === provider.id;
                     return (
@@ -1536,7 +1569,7 @@ export function MultiSourcePlayer({
 
             {/* Bundled Chrome Extension & Tampermonkey Userscript Quick Install Card */}
             {showCompanionSetup && !companion.active && (
-              <div id="pp-shield-setup" className="mt-3.5 grid gap-3 border-t border-(--c-white)/[0.08] pt-3.5 text-[12px] md:grid-cols-2">
+              <div id="pp-shield-setup" className="mt-3.5 grid gap-3 border-t border-(--c-white)/[0.08] pt-3.5 text-[12px] @min-[700px]:grid-cols-2">
                 <div className="rounded-[12px] bg-(--c-white)/[0.045] p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-semibold text-(--c-white)">1. Chrome MV3 Extension v2 (Recommended)</p>
@@ -1546,7 +1579,7 @@ export function MultiSourcePlayer({
                   </div>
                   <p className="mt-1 text-(--c-label)/60">
                     Auto-closes spawned ad/redirect tabs from any nested iframe, blocks 100+ ad
-                    networks, boosts embed volume up to 200%, extracts subtitles, and powers PlayPool&apos;s interactive{' '}
+                    networks, boosts embed volume up to 300%, extracts subtitles, and powers PlayPool&apos;s interactive{' '}
                     <strong className="text-(--c-white)">PiP + CC</strong> (Skip Intro, Scrubbing,
                     -10s/+10s/+85s &amp; Speed).
                   </p>
@@ -1599,7 +1632,7 @@ export function MultiSourcePlayer({
             {showShieldDetails && (
               <div className="mt-3.5 space-y-3 border-t border-(--c-white)/[0.08] pt-3.5 text-[12px]">
                 {companion.active && (
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2.5 @min-[600px]:grid-cols-4">
                     <div className="rounded-[10px] bg-(--c-white)/[0.04] px-3 py-2">
                       <p className="text-[11px] text-(--c-label)/45">Ad Scripts Blocked</p>
                       <p className="mt-0.5 text-[16px] font-semibold text-(--c-white)">
@@ -1627,7 +1660,7 @@ export function MultiSourcePlayer({
                   </div>
                 )}
 
-                <div className="grid gap-3 md:grid-cols-3">
+                <div className="grid gap-3 @min-[700px]:grid-cols-3">
                   <div className="rounded-[12px] bg-(--c-white)/[0.04] p-3">
                     <p className="font-semibold text-(--c-text)">Iframe Sandbox Lock</p>
                     <p className="mt-1 text-(--c-label)/55">
@@ -1699,11 +1732,11 @@ export function MultiSourcePlayer({
 
   return (
     <div className={showPlaybackBar ? 'hig-player-with-bar relative' : 'relative'}>
-    <div className="flex flex-col gap-3.5" inert={episodesOpen}>
+    <div className="flex flex-col gap-3.5" inert={episodesOpen || settingsOpen}>
       {immersive && chrome && (
         <PlayerChrome
           {...chrome}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => setSettingsState('open')}
           onCast={() => void cast()}
           episodes={episodeCatalog ? {
             panelId: episodePanelId,
@@ -1743,11 +1776,7 @@ export function MultiSourcePlayer({
           mediaKey={mediaKey}
           posterUrl={media.backdropUrl ?? media.posterUrl}
           refererHint={activeHlsReferer}
-          initialTimeSeconds={
-            embedMediaState?.currentTime && embedMediaState.currentTime > 3
-              ? Math.floor(embedMediaState.currentTime)
-              : startRef.current.value
-          }
+          initialTimeSeconds={startRef.current.value}
           capturedStreams={capturedHlsStreams}
           capturedSubtitles={capturedSubs}
           subtitleLookup={
@@ -1833,34 +1862,19 @@ export function MultiSourcePlayer({
           {!immersive && panels}
         </div>
       )}
-      {immersive && settingsOpen && (
-        <div
-          className="hig-backdrop-enter fixed inset-0 z-40 flex items-end justify-center bg-black/55 sm:items-center sm:p-6"
-          onClick={() => setSettingsOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-label="Playback settings"
-            onClick={(e) => e.stopPropagation()}
-            className="hig-seg-uniform hig-frosted-popover hig-sheet-enter max-h-[82dvh] w-full max-w-3xl space-y-4 overflow-y-auto rounded-t-[28px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-[28px] sm:p-5"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-[16px] font-semibold text-(--c-white)">Playback settings</h2>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(false)}
-                aria-label="Close settings"
-                className="hig-pill hig-press flex h-8 w-8 items-center justify-center rounded-full text-(--c-sub)"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            {modeBar}
-            {playerMode === 'embed' && panels}
-          </div>
-        </div>
-      )}
     </div>
+    {immersive && settingsState !== 'closed' && (
+      <PlayerSidePanel
+        title="Playback settings"
+        subtitle={media.title}
+        open={settingsOpen}
+        onClose={closeSettings}
+        onClosed={finishSettingsClose}
+      >
+        {modeBar}
+        {playerMode === 'embed' && panels}
+      </PlayerSidePanel>
+    )}
     {castGuide}
     {showEpisodeCatalog && episodeCatalog && episodeCatalogState !== 'closed' && (
       <PlayerEpisodeCatalog

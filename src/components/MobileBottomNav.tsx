@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { Clapperboard, Home, Layers, Search } from 'lucide-react';
-import { SIDE_LAYOUT_QUERY, useHideOnScrollDown, useMediaQuery } from '@/lib/hooks';
+import { useHideOnScrollDown, useSideLayout } from '@/lib/hooks';
 import { MobileSearchSheet } from './MobileSearchSheet';
 
 export function MobileBottomNav() {
@@ -11,7 +11,7 @@ export function MobileBottomNav() {
   const hidden = scrolledDown && !searchOpen;
 
   // The sidebar layout has its own search box, so close the sheet there to release the page scroll lock.
-  const sideLayout = useMediaQuery(SIDE_LAYOUT_QUERY);
+  const sideLayout = useSideLayout();
   useEffect(() => {
     if (sideLayout) setSearchOpen(false);
   }, [sideLayout]);
