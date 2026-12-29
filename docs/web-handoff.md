@@ -1,6 +1,6 @@
 # Web app handoff (29 Dec 2026)
 
-Everything below is merged into `main` through PRs #4 and #5 and deployed to Vercel.
+Everything below is merged into `main` through PRs #4, #5 and #6 and deployed to Vercel.
 
 ## Pick up on another machine
 
@@ -8,7 +8,7 @@ Everything below is merged into `main` through PRs #4 and #5 and deployed to Ver
 git fetch origin
 git switch main && git pull
 npm install
-npm run typecheck && npm test   # 145 tests passed at handoff
+npm run typecheck && npm test   # 147 tests passed at handoff
 npm run dev
 ```
 
@@ -34,6 +34,7 @@ npm run dev
 - Boost goes to 300% with a limiter, plus an optional voice boost (`src/lib/volumeBoost.ts`).
 - The same chain is duplicated in `extension/playpool-shield/scripts/embed-shield.js` and `public/playpool-shield.user.js`. Change all three together and rebuild `public/playpool-shield-extension.zip`.
 - Shield extension 2.6.0, userscript 2.5.0. Older versions stay at 200%.
+- PR #6 fixed an up-to-date Shield being detected as old. Confirmed working in the browser afterwards.
 - Settings has a Sound test card (`src/components/SoundTestCard.tsx`, `src/lib/soundTest.ts`).
 
 ### Player settings
