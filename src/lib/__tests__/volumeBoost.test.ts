@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { companionSupportsVolumeBoost } from '../adShieldClient';
+import { companionSupportsEnhancedBoost, companionSupportsVolumeBoost } from '../adShieldClient';
 import { BOOST_PRESETS, MAX_BOOST, MIN_BOOST, clampBoost, formatBoost, getSavedBoost } from '../volumeBoost';
 
 describe('clampBoost', () => {
-  it('keeps values inside 100%-200%', () => {
+  it('keeps values inside 100%-300%', () => {
     expect(clampBoost(0.4)).toBe(MIN_BOOST);
     expect(clampBoost(1)).toBe(1);
     expect(clampBoost(1.5)).toBe(1.5);
-    expect(clampBoost(3)).toBe(MAX_BOOST);
+    expect(clampBoost(3)).toBe(3);
+    expect(clampBoost(4)).toBe(MAX_BOOST);
   });
 
   it('rejects garbage and rounds to 1%', () => {
@@ -60,5 +61,14 @@ describe('companionSupportsVolumeBoost', () => {
     expect(companionSupportsVolumeBoost({ ...base, source: 'userscript', version: '2.3.0' })).toBe(true);
     expect(companionSupportsVolumeBoost({ ...base, source: 'userscript', version: '2.2.1' })).toBe(false);
     expect(companionSupportsVolumeBoost({ ...base, source: 'extension', version: '2.10.0' })).toBe(true);
+  });
+});
+
+describe('companionSupportsEnhancedBoost', () => {
+  const base = { active: true, source: 'extension' as const, adBlockerEnabled: true, pipCapable: true };
+
+  it('needs the capability, so an older Shield stays at 200%', () => {
+    expect(companionSupportsEnhancedBoost({ ...base, version: '2.5.0', capabilities: ['volume-boost'] })).toBe(false);
+    expect(companionSupportsEnhancedBoost({ ...base, version: '2.6.0', capabilities: ['volume-boost-300'] })).toBe(true);
   });
 });

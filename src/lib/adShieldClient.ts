@@ -73,6 +73,11 @@ export function companionSupportsVolumeBoost(state: CompanionShieldState): boole
   return versionAtLeast(state.version, state.source === 'extension' ? '2.4.0' : '2.3.0');
 }
 
+/** True when the installed Shield can go to 300% and has voice boost. */
+export function companionSupportsEnhancedBoost(state: CompanionShieldState): boolean {
+  return state.active && Boolean(state.capabilities?.includes('volume-boost-300'));
+}
+
 export interface SubtitleCue {
   start: number;
   end: number;

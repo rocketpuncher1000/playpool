@@ -3,7 +3,10 @@ import { ScreenOrientation } from '@capacitor/screen-orientation';
 import { SplashScreen } from '@capacitor/splash-screen';
 
 /** Implemented in PlayPoolNativePlugin.java. */
-const PlayPoolNative = registerPlugin<{ setImmersive(options: { on: boolean }): Promise<void> }>('PlayPoolNative');
+const PlayPoolNative = registerPlugin<{
+  setImmersive(options: { on: boolean }): Promise<void>;
+  openCastSettings(): Promise<{ opened: boolean }>;
+}>('PlayPoolNative');
 
 /** True inside the Capacitor Android app. Every helper below is a no-op in a normal browser. */
 export const isNative = (): boolean => Capacitor.isNativePlatform();
@@ -26,6 +29,19 @@ export function syncSystemBars(theme: string): void {
 export function setImmersive(on: boolean): void {
   if (!isNative()) return;
   void PlayPoolNative.setImmersive({ on }).catch(() => undefined);
+}
+
+/**
+ * Opens Android's system Cast screen (Chromecast, Smart View, Miracast), which mirrors the whole screen to a TV.
+ * Resolves false when the device has no such screen.
+ */
+export async function openNativeCastSettings(): Promise<boolean> {
+  if (!isNative()) return false;
+  try {
+    return (await PlayPoolNative.openCastSettings()).opened === true;
+  } catch {
+    return false;
+  }
 }
 
 /** Real orientation lock. Returns false when the platform can't do it so callers can fall back to CSS rotation. */

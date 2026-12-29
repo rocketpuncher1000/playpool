@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ListPlus, Plus } from 'lucide-react';
 import type { MediaItem } from '@shared/types';
@@ -9,6 +9,7 @@ import {
   type PlaylistEntry,
 } from '@/lib/storage';
 import { toast } from '@/lib/toast';
+import { useDismissOnViewportChange } from '@/lib/hooks';
 
 interface PlaylistPickerButtonProps {
   media: MediaItem;
@@ -18,7 +19,7 @@ export function PlaylistPickerButton({ media }: PlaylistPickerButtonProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
   const [playlists, setPlaylists] = useState<PlaylistEntry[]>([]);
   const [newName, setNewName] = useState('');
 
@@ -28,24 +29,47 @@ export function PlaylistPickerButton({ media }: PlaylistPickerButtonProps) {
   }, [open]);
 
   // The popover is portaled and pinned to the button so no sibling stacking context can cover it.
+  // It is sized to the room that is actually there, so with the soft keyboard up (or a landscape phone) the
+  // name field stays on screen and the playlist list above it scrolls instead.
+  const place = useCallback(() => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const viewport = window.visualViewport?.height ?? window.innerHeight;
+    const width = 288;
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+    const spaceBelow = viewport - rect.bottom;
+    if (viewport < 420) {
+      setAnchor({ left, top: 8, maxHeight: viewport - 16 });
+    } else if (spaceBelow >= 360 || spaceBelow >= rect.top) {
+      setAnchor({ left, top: rect.bottom + 8, maxHeight: Math.max(200, spaceBelow - 16) });
+    } else {
+      setAnchor({ left, bottom: window.innerHeight - rect.top + 8, maxHeight: Math.max(200, rect.top - 16) });
+    }
+  }, []);
+
   const toggle = () => {
     if (open) {
       setOpen(false);
       return;
     }
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (rect) {
-      const width = 288;
-      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-      const spaceBelow = window.innerHeight - rect.bottom;
-      setAnchor(
-        spaceBelow >= 360 || spaceBelow >= rect.top
-          ? { left, top: rect.bottom + 8 }
-          : { left, bottom: window.innerHeight - rect.top + 8 }
-      );
-    }
+    place();
     setOpen(true);
   };
+
+  // Keyboard open/close changes the height only; follow it instead of dismissing.
+  useEffect(() => {
+    if (!open) return;
+    const vv = window.visualViewport;
+    window.addEventListener('resize', place);
+    vv?.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('resize', place);
+      vv?.removeEventListener('resize', place);
+    };
+  }, [open, place]);
+
+  const closePopover = useCallback(() => setOpen(false), []);
+  useDismissOnViewportChange(open, closePopover, [popoverRef]);
 
   useEffect(() => {
     if (!open) return;
@@ -60,13 +84,9 @@ export function PlaylistPickerButton({ media }: PlaylistPickerButtonProps) {
     };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, { passive: true, capture: true });
     return () => {
       document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
     };
   }, [open]);
 
@@ -112,14 +132,14 @@ export function PlaylistPickerButton({ media }: PlaylistPickerButtonProps) {
           ref={popoverRef}
           role="dialog"
           aria-label="Save to playlist"
-          style={{ left: anchor.left, top: anchor.top, bottom: anchor.bottom }}
-          className="hig-frosted-popover hig-popover-enter fixed z-[100] w-72 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-[16px] p-3"
+          style={{ left: anchor.left, top: anchor.top, bottom: anchor.bottom, maxHeight: anchor.maxHeight }}
+          className="hig-frosted-popover hig-popover-enter fixed z-[100] flex w-72 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-[16px] p-3"
         >
           <p className="px-1.5 pb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-(--c-label)/50">
             Save to Playlist
           </p>
 
-          <div className="max-h-52 space-y-1 overflow-y-auto">
+          <div className="min-h-0 max-h-52 space-y-1 overflow-y-auto">
             {playlists.map((pl) => {
               const hasItem = pl.items.some((i) => i.id === media.id);
               return (
@@ -155,14 +175,15 @@ export function PlaylistPickerButton({ media }: PlaylistPickerButtonProps) {
 
           <form
             onSubmit={handleCreateAndAdd}
-            className="mt-2.5 flex items-center gap-1.5 border-t border-(--c-white)/[0.1] pt-2.5"
+            className="mt-2.5 flex shrink-0 items-center gap-1.5 border-t border-(--c-white)/[0.1] pt-2.5"
           >
             <input
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="New playlist name…"
-              className="hig-input h-8 flex-1 rounded-[10px] px-2.5 text-[12px]"
+              enterKeyHint="done"
+              className="hig-input h-8 flex-1 rounded-[10px] px-2.5 text-[16px] sm:text-[12px]"
             />
             <button
               type="submit"

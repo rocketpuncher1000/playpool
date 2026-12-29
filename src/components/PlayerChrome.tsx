@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type Ref } from 'react';
 import {
   ChevronDown,
   ListVideo,
+  Cast,
   Maximize2,
   Minimize2,
   RectangleHorizontal,
@@ -25,6 +26,8 @@ export interface PlayerChromeProps {
   onToggleFullscreen: () => void;
   /** Opens the servers / shield settings sheet. */
   onOpenSettings?: () => void;
+  /** Starts casting to a TV (see src/lib/cast.ts). */
+  onCast?: () => void;
   /** Quick landscape / portrait switch, shown on small and touch screens. */
   isLandscape?: boolean;
   onToggleOrientation?: () => void;
@@ -45,6 +48,7 @@ export function PlayerChrome({
   isFullscreen,
   onToggleFullscreen,
   onOpenSettings,
+  onCast,
   isLandscape = false,
   onToggleOrientation,
   children,
@@ -77,7 +81,7 @@ export function PlayerChrome({
     <div className="hig-player-chrome relative z-30 -mb-3.5 h-[var(--pp-player-bar-height)] shrink-0 border-b border-white/[0.08] bg-(--c-ink-deep)">
       <div
         ref={scrollerRef}
-        className="hide-scrollbar flex h-full items-center justify-between gap-3 px-3 pt-[var(--pp-player-bar-inset)] max-sm:touch-pan-x max-sm:overflow-x-auto max-sm:overscroll-x-contain sm:px-5"
+        className="hide-scrollbar flex h-full items-center justify-between gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[var(--pp-player-bar-inset)] max-sm:touch-pan-x max-sm:overflow-x-auto max-sm:overscroll-x-contain sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))]"
       >
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <button
@@ -124,6 +128,17 @@ export function PlayerChrome({
             className="hig-pill hig-press flex h-9 w-9 items-center justify-center rounded-full text-(--c-white)"
           >
             {isLandscape ? <RectangleVertical className="h-4 w-4" /> : <RectangleHorizontal className="h-4 w-4" />}
+          </button>
+        )}
+        {onCast && (
+          <button
+            type="button"
+            onClick={onCast}
+            aria-label="Cast to TV"
+            title="Cast to TV"
+            className="hig-pill hig-press flex h-9 w-9 items-center justify-center rounded-full text-(--c-white)"
+          >
+            <Cast className="h-4 w-4" />
           </button>
         )}
         {onOpenSettings && (

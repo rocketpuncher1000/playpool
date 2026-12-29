@@ -3,6 +3,7 @@ import Hls from 'hls.js';
 import {
   AlertTriangle,
   BookmarkPlus,
+  Cast,
   Check,
   Play,
   Radio,
@@ -17,6 +18,7 @@ import type { MediaType, SubtitleOption } from '@shared/types';
 import { fetchSubtitleFileText, fetchSubtitleOptions } from '@/lib/api';
 import { buildApiUrl } from '@/lib/apiUrl';
 import type { PlaybackPosition } from '@/lib/episodes';
+import { MIN_RESUME_SECONDS, resumeSeekTarget } from '@/lib/resume';
 import { offsetCues, parseSubtitleFile, type SubCue } from '@/lib/subtitles';
 import {
   validateClientHlsUrl,
@@ -24,6 +26,7 @@ import {
   type CapturedSubtitleTrack,
 } from '@/lib/adShieldClient';
 import { saveCustomHlsStream, saveMediaHlsStream } from '@/lib/storage';
+import { useCast } from './CastGuide';
 import { toast } from '@/lib/toast';
 import { useVideoBoost } from '@/lib/volumeBoost';
 import { BrandLoader } from './BrandLoader';
@@ -47,6 +50,8 @@ interface HlsPlayerProps {
   onEnded?: (currentTime: number, duration: number) => void;
   videoLocked?: boolean;
   playbackBar?: React.ReactNode;
+  /** Receives the <video> element so a parent can hand it to the cast picker. */
+  videoElementRef?: { current: HTMLVideoElement | null };
   showUrlBar?: boolean;
   capturedStreams?: CapturedHlsStream[];
   onSelectCapturedStream?: (stream: CapturedHlsStream) => void;
@@ -79,6 +84,7 @@ export function HlsPlayer({
   onEnded,
   videoLocked = false,
   playbackBar,
+  videoElementRef,
   showUrlBar = true,
   capturedStreams = [],
   onSelectCapturedStream,
@@ -90,7 +96,15 @@ export function HlsPlayer({
 }: HlsPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const getVideo = useCallback(() => videoRef.current, []);
+  const { cast, guide: castGuide } = useCast(getVideo);
   const lastSavedRef = useRef<number>(0);
+  // Read when a stream is set up. Keeping it out of the effect's dependencies means a changing saved
+  // position never tears down a stream that is already playing.
+  const resumeRef = useRef(initialTimeSeconds);
+  resumeRef.current = initialTimeSeconds;
+  // Where each torn-down stream had got to. hls.destroy() resets the <video> to 0, so it is noted beforehand.
+  const reachedRef = useRef({ url: '', seconds: 0 });
 
   const normalizedInitial = initialUrl?.trim() || '';
   const [streamUrl, setStreamUrl] = useState<string>(normalizedInitial);
@@ -298,18 +312,30 @@ export function HlsPlayer({
       hlsRef.current = null;
     }
 
+    // A stream that is being retried (proxy relay, reload) continues from where it was, not from the saved spot.
+    const reached = reachedRef.current;
+    const resumeAt = reached.url === streamUrl ? reached.seconds : resumeRef.current;
+    // A stream that failed before playing anything keeps the position noted earlier.
+    const notePosition = () => {
+      if (video.currentTime > MIN_RESUME_SECONDS) reachedRef.current = { url: streamUrl, seconds: video.currentTime };
+    };
+
+    // The duration is only known once metadata has loaded, so that is the earliest the saved position
+    // can be checked against the end of the video.
     const seekOnReady = () => {
-      if (initialTimeSeconds > 5 && video.duration && initialTimeSeconds < video.duration - 10) {
-        video.currentTime = initialTimeSeconds;
-      }
+      const target = resumeSeekTarget(resumeAt, video.duration);
+      if (target !== null && Math.abs(video.currentTime - target) > 2) video.currentTime = target;
       setLoading(false);
     };
+    video.addEventListener('loadedmetadata', seekOnReady, { once: true });
 
     if (Hls.isSupported()) {
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: true,
         backBufferLength: 90,
+        // Starts loading at the saved spot, so playback doesn't buffer from 0:00 first.
+        startPosition: resumeAt > MIN_RESUME_SECONDS ? resumeAt : -1,
       });
       hlsRef.current = hls;
 
@@ -322,7 +348,6 @@ export function HlsPlayer({
           label: lvl.height ? `${lvl.height}p` : `${Math.round(lvl.bitrate / 1000)} kbps`,
         }));
         setLevels(mapped);
-        seekOnReady();
       });
 
       hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_evt, data) => {
@@ -343,6 +368,7 @@ export function HlsPlayer({
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (!data.fatal) return;
+        if (data.type !== Hls.ErrorTypes.MEDIA_ERROR) notePosition();
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
           // Automatic CORS / Referer failover through PlayPool's SSRF-safe HLS proxy relay
           if (!useProxyRelay && !autoProxyTried) {
@@ -365,6 +391,8 @@ export function HlsPlayer({
       });
 
       return () => {
+        video.removeEventListener('loadedmetadata', seekOnReady);
+        notePosition();
         hls.destroy();
         hlsRef.current = null;
       };
@@ -372,15 +400,16 @@ export function HlsPlayer({
 
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = playbackSource;
-      video.addEventListener('loadedmetadata', seekOnReady, { once: true });
       return () => {
+        notePosition();
         video.removeEventListener('loadedmetadata', seekOnReady);
       };
     }
 
+    video.removeEventListener('loadedmetadata', seekOnReady);
     setError('HLS playback is not supported in this browser.');
     setLoading(false);
-  }, [streamUrl, useProxyRelay, autoProxyTried, refererHint, reloadNonce, initialTimeSeconds]);
+  }, [streamUrl, useProxyRelay, autoProxyTried, refererHint, reloadNonce]);
 
   const handleQualityChange = (levelIndex: number) => {
     setActiveLevel(levelIndex);
@@ -448,7 +477,12 @@ export function HlsPlayer({
         {streamUrl ? (
           <>
             <video
-              ref={videoRef}
+              ref={(node) => {
+                videoRef.current = node;
+                if (videoElementRef) videoElementRef.current = node;
+              }}
+              // Lets Safari offer AirPlay for this video.
+              x-webkit-airplay="allow"
               controls={!videoLocked}
               inert={videoLocked}
               tabIndex={videoLocked ? -1 : undefined}
@@ -655,6 +689,8 @@ export function HlsPlayer({
                 value={boost.value}
                 onChange={boost.setValue}
                 status={boost.status}
+                voice={boost.voice}
+                onVoiceChange={boost.setVoice}
               />
               <button
                 type="button"
@@ -723,9 +759,21 @@ export function HlsPlayer({
                 </>
               )}
             </button>
+            {!playbackBar && (
+              <button
+                type="button"
+                onClick={() => void cast()}
+                aria-label="Cast to TV"
+                className="hig-pill inline-flex flex-1 items-center justify-center gap-1.5 rounded-[12px] px-3.5 py-2 text-[13px] font-medium text-(--c-text) sm:flex-none"
+              >
+                <Cast className="h-3.5 w-3.5" />
+                Cast
+              </button>
+            )}
           </div>
         </form>
       )}
+      {castGuide}
     </div>
   );
 }
