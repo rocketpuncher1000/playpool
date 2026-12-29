@@ -1,6 +1,10 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { isTyping } from './keyboard';
 
+/** Matches the `side` variant in index.css. */
+export const SIDE_LAYOUT_QUERY =
+  '((min-width: 1024px) and (min-height: 480px)), ((min-width: 768px) and (min-height: 600px) and (orientation: landscape))';
+
 export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() =>
     typeof window === 'undefined' ? false : window.matchMedia(query).matches
