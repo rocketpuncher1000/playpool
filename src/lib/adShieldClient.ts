@@ -329,6 +329,7 @@ export function subscribeCompanionShield(cb: (state: CompanionShieldState) => vo
 
   cb(readFromDataset());
 
+  let heardHello = false;
   const handleMessage = (event: MessageEvent) => {
     if (event.origin !== window.location.origin || !event.data || typeof event.data !== 'object') {
       return;
@@ -338,6 +339,7 @@ export function subscribeCompanionShield(cb: (state: CompanionShieldState) => vo
       record.type === 'PLAYPOOL_COMPANION_HELLO' &&
       (record.source === 'extension' || record.source === 'userscript')
     ) {
+      heardHello = true;
       const caps = Array.isArray(record.capabilities) ? record.capabilities : [];
       const adOn =
         typeof record.adBlockerEnabled === 'boolean'
@@ -369,7 +371,10 @@ export function subscribeCompanionShield(cb: (state: CompanionShieldState) => vo
     // ignore
   }
 
+  // For a Shield that marked the page but never answered. The page marks carry no capability list, so they
+  // must not replace what an announcement already reported.
   const retryTimer = window.setTimeout(() => {
+    if (heardHello) return;
     const current = readFromDataset();
     if (current.active) cb(current);
   }, 600);
