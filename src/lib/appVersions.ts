@@ -1,6 +1,6 @@
 import { buildApiUrl } from './apiUrl';
 
-const repository = 'https://github.com/cmosqueda/playpool';
+const repository = 'https://github.com/rocketpuncher1000/playpool';
 const apkName = 'PlayPool-Android.apk';
 const androidTag = /^android-v(\d+\.\d+\.\d+)$/;
 const stableVersion = /^\d+\.\d+\.\d+$/;
@@ -24,7 +24,7 @@ export async function fetchWebVersion(): Promise<typeof currentWebBuild> {
 }
 
 export async function fetchAndroidVersion(): Promise<string | null> {
-  const release = await fetchVersionJson('https://api.github.com/repos/cmosqueda/playpool/releases/latest') as {
+  const release = await fetchVersionJson('https://api.github.com/repos/rocketpuncher1000/playpool/releases/latest') as {
     tag_name?: unknown;
     assets?: Array<{ name?: string; state?: string }>;
   } | null;

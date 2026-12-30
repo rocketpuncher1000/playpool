@@ -1111,7 +1111,6 @@ export function MultiSourcePlayer({
     applySandbox && activeProvider?.available && !activeProvider.sandboxCompatible
   );
   const suggestedProvider =
-    !activeBlockedBySandbox &&
     applySandbox &&
     recommendedProvider &&
     !recommendedUsable &&
@@ -1122,13 +1121,13 @@ export function MultiSourcePlayer({
     !sandboxNoticeDismissed && (activeBlockedBySandbox || suggestedProvider) ? (
       <div className="absolute inset-x-3 top-3 z-20 mx-auto flex max-w-xl items-center gap-3 rounded-[16px] bg-(--c-ink)/92 px-3.5 py-2.5 text-[12.5px] leading-snug text-white shadow-lg ring-1 ring-white/15 backdrop-blur-md">
         <span className="min-w-0 flex-1">
-          {activeBlockedBySandbox ? (
+          {suggestedProvider ? (
             <>
-              <strong>{activeProvider?.name}</strong> blocks sandboxed frames and won’t play in Strict mode.
+              <strong>{suggestedProvider.name}</strong> has this episode but needs Balanced mode.
             </>
           ) : (
             <>
-              <strong>{suggestedProvider?.name}</strong> has this episode but needs Balanced mode.
+              <strong>{activeProvider?.name}</strong> blocks sandboxed frames and won’t play in Strict mode.
             </>
           )}
         </span>

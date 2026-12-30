@@ -12,7 +12,7 @@ import { checkMegaplayStream } from './services/providerCheck.js';
 import { isSubtitleSearchConfigured, searchSubtitles } from './services/subtitles.js';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
-import { readTextLimited, safeRequest, SafeFetchError } from './security/safeFetch.js';
+import { peekStream, readTextLimited, safeRequest, SafeFetchError } from './security/safeFetch.js';
 import {
   apiRateLimitMiddleware,
   hlsProxyRateLimitMiddleware,
@@ -410,16 +410,20 @@ export function createApp() {
 
       const contentType = headerValue('content-type');
       const upstreamPath = new URL(upstream.url).pathname.toLowerCase();
+      // Some hosts serve playlists under another extension and type (e.g. playlist.jpg), so the first
+      // bytes decide as well. A partial response is a byte range of a media file, never a playlist.
+      const { head, body } = await peekStream(upstream.stream, 16);
       const isPlaylist =
         contentType.toLowerCase().includes('mpegurl') ||
         upstreamPath.endsWith('.m3u8') ||
-        upstreamPath.endsWith('.m3u');
+        upstreamPath.endsWith('.m3u') ||
+        (upstream.status !== 206 && head.toString('utf8').trimStart().startsWith('#EXTM3U'));
 
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
 
       if (isPlaylist) {
-        const text = await readTextLimited(upstream.stream, MAX_PLAYLIST_BYTES);
+        const text = await readTextLimited(body, MAX_PLAYLIST_BYTES);
         if (!text.trimStart().startsWith('#EXTM3U')) {
           res.status(502).json({ error: 'Upstream did not return a valid HLS playlist.' });
           return;
@@ -470,7 +474,7 @@ export function createApp() {
           else cb(null, chunk);
         },
       });
-      await pipeline(upstream.stream, limiter, res);
+      await pipeline(body, limiter, res);
     } catch (err) {
       if (!res.headersSent) {
         const aborted = err instanceof Error && err.name === 'AbortError';
