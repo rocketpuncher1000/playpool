@@ -1,11 +1,8 @@
 @import "tailwindcss";
 
-/* Desktop and tablet-landscape get the sidebar shell; phones and tablet-portrait keep the top bar / dock. */
-@custom-variant side {
-  @media ((min-width: 1024px) and (min-height: 480px)), ((min-width: 768px) and (min-height: 600px) and (orientation: landscape)) {
-    @slot;
-  }
-}
+/* Desktop and tablet-landscape get the sidebar shell; phones and tablet-portrait keep the top bar / dock.
+   html[data-layout] is set by src/lib/layoutMode.ts, which holds the shell steady while the soft keyboard is up. */
+@custom-variant side (&:where([data-layout='side'] *));
 
 @layer base {
   :root {
@@ -697,10 +694,8 @@ html[data-motion="reduced"] .hig-reveal:not([data-in]) .hig-stagger-item {
   transition: padding-left 480ms var(--hig-sheet);
 }
 
-@media ((min-width: 1024px) and (min-height: 480px)), ((min-width: 768px) and (min-height: 600px) and (orientation: landscape)) {
-  .hig-side-offset {
-    padding-left: var(--side-w);
-  }
+[data-layout='side'] .hig-side-offset {
+  padding-left: var(--side-w);
 }
 
 .hig-side-indicator {
@@ -979,17 +974,27 @@ html[data-native] .hig-mobile-dock {
   opacity: 0;
 }
 
+/* The bottom dock has no business riding up above the soft keyboard (see src/lib/keyboard.ts). */
+html[data-keyboard='open'] .hig-mobile-dock,
+html[data-keyboard='open'] .hig-dock-vignette {
+  display: none;
+}
+
+/* Landscape phones: keep content clear of the camera cut-out and the gesture/nav bar on the sides. */
+.hig-shell {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
 /* Full-screen hero: fills the viewport below the 56px top bar, or the whole viewport beside the sidebar */
 .hig-hero-screen {
   height: calc(100svh - 56px - env(safe-area-inset-top));
   min-height: 520px;
 }
 
-@media ((min-width: 1024px) and (min-height: 480px)), ((min-width: 768px) and (min-height: 600px) and (orientation: landscape)) {
-  .hig-hero-screen {
-    height: 100dvh;
-    min-height: 560px;
-  }
+[data-layout='side'] .hig-hero-screen {
+  height: 100dvh;
+  min-height: 560px;
 }
 
 /* Stop stray wide content from ever causing sideways page scroll on phones */

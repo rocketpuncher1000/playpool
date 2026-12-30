@@ -1,6 +1,9 @@
 package com.cmosqueda.playpool.capacitor;
 
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.net.Uri;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Window;
 import android.webkit.WebResourceRequest;
@@ -15,6 +18,7 @@ import androidx.webkit.WebViewFeature;
 import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
@@ -84,6 +88,34 @@ public class PlayPoolNativePlugin extends Plugin {
         } catch (IOException | IllegalArgumentException e) {
             Log.e(TAG, "Could not install ad shield", e);
         }
+    }
+
+    /**
+     * Opens the system "Cast screen" panel (Chromecast, Smart View, Miracast). The player is a third-party page in an
+     * iframe whose stream the app can't hand to a receiver, so mirroring the screen is what works for every server.
+     * Reports whether the device has such a screen so the web side can show manual steps when it doesn't.
+     */
+    @PluginMethod
+    public void openCastSettings(final PluginCall call) {
+        final JSObject result = new JSObject();
+        getBridge().executeOnMainThread(() -> {
+            String[] actions = new String[] {
+                Settings.ACTION_CAST_SETTINGS,
+                "android.settings.WIFI_DISPLAY_SETTINGS"
+            };
+            for (String action : actions) {
+                try {
+                    getActivity().startActivity(new Intent(action));
+                    result.put("opened", true);
+                    call.resolve(result);
+                    return;
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    Log.i(TAG, "No handler for " + action);
+                }
+            }
+            result.put("opened", false);
+            call.resolve(result);
+        });
     }
 
     /**

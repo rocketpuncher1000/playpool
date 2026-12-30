@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PlayPool Ad Shield & Subtitle PiP
 // @namespace    https://github.com/cmosqueda/playpool
-// @version      2.4.2
+// @version      2.5.0
 // @description  Blocks nested embed ads/redirects/pop-unders, extracts subtitles, detects intros, and powers PlayPool's interactive Subtitle Picture-in-Picture.
 // @author       PlayPool
 // @run-at       document-start
@@ -29,17 +29,17 @@
     function announce() {
       if (!isPlayPoolPage()) return;
       document.documentElement.dataset.playpoolShield = 'userscript';
-      document.documentElement.dataset.playpoolShieldVersion = '2.4.0';
+      document.documentElement.dataset.playpoolShieldVersion = '2.5.0';
       document.documentElement.dataset.playpoolAdBlocker = 'true';
       document.documentElement.dataset.playpoolPipCapable = 'true';
       window.postMessage(
         {
           type: 'PLAYPOOL_COMPANION_HELLO',
           source: 'userscript',
-          version: '2.4.2',
+          version: '2.5.0',
           adBlockerEnabled: true,
           pipEnabled: true,
-          capabilities: ['nested-frame-shield', 'subtitle-extractor', 'pip-bridge', 'inframe-sub-sync', 'volume-boost']
+          capabilities: ['nested-frame-shield', 'subtitle-extractor', 'pip-bridge', 'inframe-sub-sync', 'volume-boost', 'volume-boost-300']
         },
         window.location.origin
       );
@@ -746,7 +746,7 @@
     });
   }
 
-  // ===== Volume boost: WebAudio gain up to 200% + soft limiter =====
+  // ===== Volume boost: WebAudio gain up to 300%, voice boost and limiter =====
   // Runs inside the embed's own frame, so it can reach the <video> that the parent page cannot.
   // Every video in the frame is hooked (not just the main one), the audio context is unlocked by any
   // click/key inside the frame, and new or swapped players are picked up instantly through media
@@ -754,6 +754,8 @@
   // same-origin) is hooked, and only once the context is running, because hooking while suspended
   // or cross-origin would silence the player.
   var boostGain = 1;
+  var boostVoice = false;
+  function boostActive() { return boostGain > 1.001 || boostVoice; }
   var boostCtx = null;
   var boostGraphs = typeof WeakMap === 'function' ? new WeakMap() : null;
   var boostWatchTimer = null;
@@ -763,7 +765,7 @@
   var boostLastReport = '';
 
   function reportBoost(ok, reason) {
-    var key = ok + '|' + (reason || '') + '|' + boostGain;
+    var key = ok + '|' + (reason || '') + '|' + boostGain + '|' + boostVoice;
     if (key === boostLastReport) return;
     boostLastReport = key;
     postToTop({ type: 'PLAYPOOL_VOLUME_BOOST_STATE', ok: ok, gain: boostGain, reason: reason || null });
@@ -782,7 +784,7 @@
     for (var i = 0; i < frames.length; i++) {
       try {
         frames[i].contentWindow.postMessage(
-          { type: 'PLAYPOOL_PLAYER_CMD', action: 'setVolumeBoost', gain: boostGain },
+          { type: 'PLAYPOOL_PLAYER_CMD', action: 'setVolumeBoost', gain: boostGain, voice: boostVoice },
           '*'
         );
       } catch (_) {}
@@ -799,6 +801,49 @@
       curve[i] = x < 0 ? -y : y;
     }
     return curve;
+  }
+
+  // voice EQ -> gain -> limiter -> soft clip, the same chain as src/lib/volumeBoost.ts.
+  function createBoostChain(ctx) {
+    var rumble = ctx.createBiquadFilter();
+    rumble.type = 'lowshelf';
+    rumble.frequency.value = 220;
+    rumble.gain.value = 0;
+    var presence = ctx.createBiquadFilter();
+    presence.type = 'peaking';
+    presence.frequency.value = 2500;
+    presence.Q.value = 0.9;
+    presence.gain.value = 0;
+    var gain = ctx.createGain();
+    var limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = 0;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 1;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.15;
+    var trim = ctx.createGain();
+    var softClip = ctx.createWaveShaper();
+    softClip.curve = makeSoftClipCurve();
+    softClip.oversample = '2x';
+    rumble.connect(presence);
+    presence.connect(gain);
+    gain.connect(limiter);
+    limiter.connect(trim);
+    trim.connect(softClip);
+    softClip.connect(ctx.destination);
+    return {
+      input: rumble,
+      set: function () {
+        var on = boostActive(), now = ctx.currentTime;
+        rumble.gain.setTargetAtTime(boostVoice ? -4 : 0, now, 0.03);
+        presence.gain.setTargetAtTime(boostVoice ? 6 : 0, now, 0.03);
+        gain.gain.setTargetAtTime(boostGain, now, 0.03);
+        limiter.threshold.setValueAtTime(on ? -3 : 0, now);
+        limiter.ratio.setValueAtTime(on ? 20 : 1, now);
+        // Undoes the compressor's built-in makeup gain.
+        trim.gain.setValueAtTime(on ? Math.pow(10, (0.6 * -3 * (1 - 1 / 20)) / 20) : 1, now);
+      }
+    };
   }
 
   function listBoostVideos() {
@@ -843,7 +888,7 @@
       var graph = boostGraphs.get(video);
 
       if (!graph) {
-        if (boostGain <= 1.001) continue;
+        if (!boostActive()) continue;
         if (!isBoostSafeMedia(video)) { unsafe++; continue; }
         var ctx = ensureBoostCtx();
         if (!ctx) { reportBoost(false, 'unsupported'); return; }
@@ -854,20 +899,14 @@
         }
         try {
           var source = ctx.createMediaElementSource(video);
-          var gainNode = ctx.createGain();
-          var limiter = ctx.createWaveShaper();
-          limiter.curve = makeSoftClipCurve();
-          limiter.oversample = '2x';
-          source.connect(gainNode);
-          gainNode.connect(limiter);
-          limiter.connect(ctx.destination);
-          graph = { gain: gainNode };
+          graph = createBoostChain(ctx);
+          source.connect(graph.input);
           boostGraphs.set(video, graph);
         } catch (_) { unsafe++; continue; }
       }
 
       if (graph && boostCtx) {
-        graph.gain.gain.setTargetAtTime(boostGain, boostCtx.currentTime, 0.03);
+        graph.set();
         hooked++;
       }
     }
@@ -880,8 +919,8 @@
       }, 900);
       return;
     }
-    if (hooked > 0) reportBoost(boostGain > 1.001, null);
-    else if (unsafe > 0 && boostGain > 1.001) reportBoost(false, 'unsupported');
+    if (hooked > 0) reportBoost(boostActive(), null);
+    else if (unsafe > 0 && boostActive()) reportBoost(false, 'unsupported');
   }
 
   // Browsers keep audio contexts suspended until the user interacts with this frame: any click or
@@ -890,7 +929,7 @@
     if (boostUnlockBound) return;
     boostUnlockBound = true;
     var unlock = function () {
-      if (boostGain <= 1.001) return;
+      if (!boostActive()) return;
       if (boostCtx && boostCtx.state !== 'running') {
         try {
           var p = boostCtx.resume();
@@ -913,14 +952,14 @@
     if (boostWatchTimer) return;
 
     boostWatchTimer = setInterval(function () {
-      if (boostGain > 1.001 && hasUnhookedVideo()) applyVolumeBoost();
+      if (boostActive() && hasUnhookedVideo()) applyVolumeBoost();
     }, 2500);
 
     ['play', 'playing', 'loadedmetadata'].forEach(function (t) {
       document.addEventListener(
         t,
         function (e) {
-          if (boostGain > 1.001 && e.target && e.target.tagName === 'VIDEO') applyVolumeBoost();
+          if (boostActive() && e.target && e.target.tagName === 'VIDEO') applyVolumeBoost();
         },
         true
       );
@@ -928,7 +967,7 @@
 
     if (typeof MutationObserver === 'function' && document.documentElement) {
       boostObserver = new MutationObserver(function () {
-        if (boostObserverTimer || boostGain <= 1.001) return;
+        if (boostObserverTimer || !boostActive()) return;
         boostObserverTimer = setTimeout(function () {
           boostObserverTimer = null;
           if (hasUnhookedVideo()) applyVolumeBoost();
@@ -953,7 +992,8 @@
       var video = findPrimaryVideo();
       if (msg.action === 'selectSubtitleTrack') { selectedTrackId = typeof msg.trackId === 'string' ? msg.trackId : 'auto'; return; }
       if (msg.action === 'setVolumeBoost' && typeof msg.gain === 'number' && Number.isFinite(msg.gain)) {
-        boostGain = Math.max(1, Math.min(2, msg.gain));
+        boostGain = Math.max(1, Math.min(3, msg.gain));
+        boostVoice = msg.voice === true;
         applyVolumeBoost();
         startBoostWatch();
         return;

@@ -26,6 +26,20 @@ Run on one movie, one series episode and one anime with SUB and DUB. For each so
 - [X] Auto-next advances at the end/outro.
 - [ ] Note any source that refuses to load (these likely reject the `https://localhost` origin). (note: everything loads, some videos in some sources may not load but i think it is the provider's issue already, not playpool's)
 
+## Resume, keyboard and casting (verified in desktop Chrome emulation only, confirm on a device)
+- [ ] HLS.js Direct: close mid-stream, reopen with Resume: playback starts at the saved spot (not 0:00).
+- [ ] VidLink / VidFast / VidCore: Resume starts at the saved spot. With a server that can't seek (2Embed, VidSrc ×3, CineSrc, MegaPlay)
+      and the shield **active**, it jumps to the saved spot within a few seconds. With the shield **off**, PlayPool moves to VidLink/VidFast and says so.
+- [ ] Press Home while playing, swipe the app away, reopen: Resume is within ~5 s of where you were.
+- [ ] Landscape, Library → create playlist / Title page → Playlist → "New playlist name…": the keyboard stays up, the field is visible above it, typing works.
+- [ ] Landscape, player → Episodes → Search: the keyboard stays up and filters the list.
+- [ ] Landscape on a tablet / large phone: tap the sidebar Search, the keyboard stays up (the layout does not switch to the phone layout).
+- [ ] Portrait search sheet: the bottom dock hides while the keyboard is up and returns after.
+- [ ] Rotate while the keyboard is up: the layout follows the rotation, nothing is stuck.
+- [ ] Player → Cast button: with an embed server it opens Android's Cast screen (Quick Settings fallback steps if the OEM has none); pick a TV and it mirrors.
+- [ ] Player → HLS.js Direct → Cast: same system Cast screen in the app; in Chrome (PWA/web) the browser's cast picker, or the steps dialog if the stream can't be cast.
+- [ ] HLS Studio → Cast button next to Save.
+
 ## HLS Studio
 - [/] Apple sample stream plays; subtitles menu works; custom saved URL persists after force-close.
 

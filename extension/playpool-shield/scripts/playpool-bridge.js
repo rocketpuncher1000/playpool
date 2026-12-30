@@ -19,11 +19,11 @@
   function publishHello() {
     if (!isPlayPoolPage()) return;
     document.documentElement.dataset.playpoolShield = 'extension';
-    document.documentElement.dataset.playpoolShieldVersion = '2.5.0';
+    document.documentElement.dataset.playpoolShieldVersion = '2.6.0';
     document.documentElement.dataset.playpoolAdBlocker = state.adBlockerEnabled ? 'true' : 'false';
     document.documentElement.dataset.playpoolPipCapable = state.pipEnabled ? 'true' : 'false';
 
-    var caps = ['hls-stream-capture', 'volume-boost'];
+    var caps = ['hls-stream-capture', 'volume-boost', 'volume-boost-300'];
     if (state.adBlockerEnabled) caps.push('tab-popup-killer', 'nested-frame-shield');
     if (state.pipEnabled) caps.push('subtitle-extractor', 'pip-bridge', 'inframe-sub-sync');
 
@@ -31,7 +31,7 @@
       {
         type: 'PLAYPOOL_COMPANION_HELLO',
         source: 'extension',
-        version: '2.5.0',
+        version: '2.6.0',
         adBlockerEnabled: state.adBlockerEnabled,
         pipEnabled: state.pipEnabled,
         capabilities: caps
