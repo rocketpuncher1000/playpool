@@ -2,6 +2,7 @@ import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import type { IncomingMessage } from 'node:http';
+import { Readable } from 'node:stream';
 import { isPrivateIp, isSafeHlsUrl } from './adShield.js';
 
 export class SafeFetchError extends Error {
@@ -90,7 +91,34 @@ export async function safeRequest(
   throw new SafeFetchError('Too many redirects.');
 }
 
-export async function readTextLimited(stream: IncomingMessage, maxBytes: number): Promise<string> {
+/**
+ * Reads at least `count` bytes (fewer if the body is shorter) without losing them: returns those bytes
+ * together with a stream that yields the whole body from the start.
+ */
+export async function peekStream(source: Readable, count: number): Promise<{ head: Buffer; body: Readable }> {
+  const chunks = source[Symbol.asyncIterator]();
+  const first: Buffer[] = [];
+  let total = 0;
+  while (total < count) {
+    const next = await chunks.next();
+    if (next.done) break;
+    first.push(next.value as Buffer);
+    total += (next.value as Buffer).length;
+  }
+  const head = Buffer.concat(first);
+
+  async function* replay() {
+    try {
+      if (head.length) yield head;
+      for (let next = await chunks.next(); !next.done; next = await chunks.next()) yield next.value as Buffer;
+    } finally {
+      await chunks.return?.();
+    }
+  }
+  return { head, body: Readable.from(replay(), { objectMode: false }) };
+}
+
+export async function readTextLimited(stream: Readable, maxBytes: number): Promise<string> {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of stream) {

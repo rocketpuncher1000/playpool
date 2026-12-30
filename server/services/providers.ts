@@ -232,15 +232,15 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
       reason: vidlinkReason,
       supportsSubDub: mediaType === 'anime' && Boolean(malId),
       supportsProgressPostMessage: true,
-      sandboxCompatible: true,
+      sandboxCompatible: false,
       adPressure: 'low',
-      recommendedShieldMode: 'strict',
+      recommendedShieldMode: 'balanced',
       notes:
         mediaType === 'anime'
           ? isAnimeMovie && tmdbId && audio === 'sub'
             ? 'Direct TMDB movie pool for highest anime film reliability. Try VidLink Anime if external subtitles drift.'
             : `Direct MAL anime endpoint (${audio.toUpperCase()}) with watch-progress events.`
-          : 'Cleanest default source. Works with Strict Sandbox and watch-progress sync.',
+          : 'Cleanest default source with watch-progress sync. Needs Balanced mode or the Chrome Shield.',
     },
     ...(safeVidlinkAnime
       ? [
@@ -252,10 +252,10 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
             available: true,
             supportsSubDub: true,
             supportsProgressPostMessage: true,
-            sandboxCompatible: true,
+            sandboxCompatible: false,
             adPressure: 'low' as const,
-            recommendedShieldMode: 'strict' as const,
-            notes: `Native MAL anime host (${audio.toUpperCase()}) with hard-synced anime subtitles.`,
+            recommendedShieldMode: 'balanced' as const,
+            notes: `Native MAL anime host (${audio.toUpperCase()}) with hard-synced anime subtitles. Needs Balanced mode or the Chrome Shield.`,
           },
         ]
       : []),
@@ -286,10 +286,10 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
       reason: vidfastReason,
       supportsSubDub: false,
       supportsProgressPostMessage: true,
-      sandboxCompatible: true,
+      sandboxCompatible: false,
       adPressure: 'low',
-      recommendedShieldMode: 'strict',
-      notes: 'High-speed TMDB embed player with adaptive streams and watch-progress sync.',
+      recommendedShieldMode: 'balanced',
+      notes: 'High-speed TMDB embed player with adaptive streams and watch-progress sync. Needs Balanced mode or the Chrome Shield.',
     },
     {
       id: 'vidcore',
