@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   SkipForward,
   X,
+  MonitorPlay,
 } from 'lucide-react';
 import type {
   AdShieldMode,
@@ -284,6 +285,17 @@ export function MultiSourcePlayer({
 
   const activeProvider = providers.find((p) => p.id === selectedProvider) ?? providers[0] ?? null;
 
+  // A link saved on an earlier visit may have expired, so one captured just now takes its place.
+  const openPlayPoolPlayer = () => {
+    const fresh = capturedHlsStreams[0];
+    if (fresh && !capturedHlsStreams.some((s) => s.url === activeHlsUrl)) {
+      setActiveHlsUrl(fresh.url);
+      setActiveHlsReferer(fresh.referer || fresh.providerOrigin || null);
+      saveMediaHlsStream(mediaKey, mediaDisplayTitle, fresh.url, fresh.referer);
+    }
+    setPlayerMode('hls');
+  };
+
   // Where to resume. Captured when an episode opens or its player reloads, so later saves never reload it.
   const lastProgressRef = useRef({ seconds: 0, duration: 0 });
   const reloadKey = `${selectedProvider}:${iframeKey}:${playerMode}:${audio}`;
@@ -355,6 +367,13 @@ export function MultiSourcePlayer({
       provider: cur.playerMode === 'hls' ? 'hls' : cur.provider,
     });
   }, []);
+
+  // PlayPool's player only reports its position every few seconds, so save the exact spot on the way out.
+  const openProviderPlayer = () => {
+    const video = hlsVideoRef.current;
+    if (playerMode === 'hls' && video) persistProgress(video.currentTime, video.duration || 0, true);
+    setPlayerMode('embed');
+  };
 
   useEffect(() => {
     lastProgressRef.current = { seconds: 0, duration: 0 };
@@ -1097,10 +1116,10 @@ export function MultiSourcePlayer({
       }
       unavailableActions={
         companion.active
-          ? [{ label: 'Use HLS.js Direct', onClick: () => setPlayerMode('hls') }]
+          ? [{ label: 'Use HLS.js Direct', onClick: openPlayPoolPlayer }]
           : [
               { label: 'Install PlayPool Shield', onClick: openShieldSetup, primary: true },
-              { label: 'Use HLS.js Direct', onClick: () => setPlayerMode('hls') },
+              { label: 'Use HLS.js Direct', onClick: openPlayPoolPlayer },
             ]
       }
     />
@@ -1161,7 +1180,7 @@ export function MultiSourcePlayer({
         <div className="hig-segmented inline-flex rounded-[12px] p-1">
           <button
             type="button"
-            onClick={() => setPlayerMode('embed')}
+            onClick={openProviderPlayer}
             className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-1.5 text-[13px] font-medium transition ${
               playerMode === 'embed'
                 ? 'hig-segmented-active font-semibold'
@@ -1173,7 +1192,7 @@ export function MultiSourcePlayer({
           </button>
           <button
             type="button"
-            onClick={() => setPlayerMode('hls')}
+            onClick={openPlayPoolPlayer}
             className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-1.5 text-[13px] font-medium transition ${
               playerMode === 'hls'
                 ? 'hig-segmented-active font-semibold'
@@ -1333,7 +1352,7 @@ export function MultiSourcePlayer({
                 {capturedHlsStreams.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setPlayerMode('hls')}
+                    onClick={openPlayPoolPlayer}
                     className="inline-flex items-center gap-1.5 rounded-full bg-(--c-green)/20 px-3 py-1.5 text-[12px] font-semibold text-(--c-green) ring-1 ring-(--c-green)/35 transition hover:bg-(--c-green)/30"
                   >
                     <Radio className="h-3.5 w-3.5" />
@@ -1751,11 +1770,23 @@ export function MultiSourcePlayer({
             hlsReady={Boolean(activeHlsUrl)}
             trustAllSources={companion.active}
             onSelectProvider={(id) => {
-              setPlayerMode('embed');
+              openProviderPlayer();
               handleSelectProvider(id);
             }}
-            onSelectHls={() => setPlayerMode('hls')}
+            onSelectHls={openPlayPoolPlayer}
           />
+          {(playerMode === 'hls' || capturedHlsStreams.length > 0) && (
+            <button
+              type="button"
+              onClick={playerMode === 'hls' ? openProviderPlayer : openPlayPoolPlayer}
+              aria-label={playerMode === 'hls' ? 'Use the provider’s player' : 'Use PlayPool’s player'}
+              title={playerMode === 'hls' ? 'Back to the provider’s player' : 'Play in PlayPool’s player, for example to cast to a TV'}
+              className="hig-pill hig-press inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium text-(--c-white) sm:h-9 sm:w-auto sm:px-3"
+            >
+              <MonitorPlay aria-hidden="true" className="size-4 text-(--c-accent)" />
+              <span className="max-sm:hidden">{playerMode === 'hls' ? 'Provider player' : 'PlayPool player'}</span>
+            </button>
+          )}
           {playerMode === 'embed' && boostNotice}
         </PlayerChrome>
       )}
@@ -1789,7 +1820,7 @@ export function MultiSourcePlayer({
               : null
           }
           companionActive={companion.active}
-          onSwitchToEmbed={() => setPlayerMode('embed')}
+          onSwitchToEmbed={openProviderPlayer}
           onSelectCapturedStream={(st) => {
             setActiveHlsUrl(st.url);
             setActiveHlsReferer(st.referer || st.providerOrigin || null);
