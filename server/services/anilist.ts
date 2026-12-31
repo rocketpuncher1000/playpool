@@ -122,7 +122,7 @@ function mapAniListNode(node: AniListMediaNode): MediaItem {
   };
 }
 
-async function queryAniList<T>(query: string, variables: Record<string, unknown>): Promise<T | null> {
+export async function queryAniList<T>(query: string, variables: Record<string, unknown>): Promise<T | null> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 7000);

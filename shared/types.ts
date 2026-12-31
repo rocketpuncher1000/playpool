@@ -99,6 +99,13 @@ export interface ResolvedProvider {
   notes: string;
 }
 
+/** One episode in TMDB's own numbering. */
+export interface TmdbEpisodeRef {
+  tmdbId: number;
+  season: number;
+  episode: number;
+}
+
 export interface ProviderResolveResponse {
   mediaType: MediaType;
   externalId: string;
@@ -108,6 +115,8 @@ export interface ProviderResolveResponse {
   providers: ResolvedProvider[];
   /** Anime only: a source verified to have this episode, so the player can start there. */
   recommendedProviderId?: EmbedProviderId | null;
+  /** Anime seasons only: where this episode sits on TMDB; null when it couldn't be matched. */
+  tmdbEpisode?: TmdbEpisodeRef | null;
   hlsStreamUrl: string | null;
   securityPolicy: {
     allowedEmbedOrigins: string[];

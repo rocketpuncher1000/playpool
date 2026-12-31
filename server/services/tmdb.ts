@@ -734,3 +734,42 @@ export async function searchTmdbSemantic(options: {
     matchType,
   };
 }
+
+/** Animated shows matching a title, best match first, or null if TMDB couldn't be asked. */
+export async function searchAnimatedShows(title: string): Promise<number[] | null> {
+  const data = await tmdbFetch<{ results?: Array<{ id: number; genre_ids?: number[] }> }>('/search/tv', {
+    query: title,
+    include_adult: 'false',
+  });
+  return data && (data.results ?? []).filter((r) => r.genre_ids?.includes(16)).slice(0, 3).map((r) => r.id);
+}
+
+export interface ShowEpisode {
+  season: number;
+  episode: number;
+  airDate: string | null;
+}
+
+/** Every regular episode of a show in watch order (specials left out), or null if TMDB couldn't be asked. */
+export async function fetchShowEpisodes(tmdbId: number): Promise<ShowEpisode[] | null> {
+  const show = await tmdbFetch<{ seasons?: Array<{ season_number: number }> }>(`/tv/${tmdbId}`);
+  if (!show) return null;
+  const numbers = (show.seasons ?? []).map((s) => s.season_number).filter((n) => n > 0).sort((a, b) => a - b);
+
+  type Season = { episodes?: Array<{ episode_number: number; air_date?: string | null }> };
+  const episodes: ShowEpisode[] = [];
+  // TMDB returns at most 20 appended seasons per request.
+  for (let i = 0; i < numbers.length; i += 20) {
+    const part = numbers.slice(i, i + 20);
+    const data = await tmdbFetch<Record<string, Season | undefined>>(`/tv/${tmdbId}`, {
+      append_to_response: part.map((n) => `season/${n}`).join(','),
+    });
+    if (!data) return null;
+    for (const season of part) {
+      for (const e of data[`season/${season}`]?.episodes ?? []) {
+        episodes.push({ season, episode: e.episode_number, airDate: e.air_date ?? null });
+      }
+    }
+  }
+  return episodes;
+}

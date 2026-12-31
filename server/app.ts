@@ -9,6 +9,7 @@ import { getCatalog, getHlsStreams, getMediaDetail } from './services/catalogRep
 import { getSearchSuggestions } from './services/search.js';
 import { checkProvidersStatus, resolveEmbedProviders } from './services/providers.js';
 import { checkMegaplayStream } from './services/providerCheck.js';
+import { locateAnimeEpisode } from './services/animeSeason.js';
 import { isSubtitleSearchConfigured, searchSubtitles } from './services/subtitles.js';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
@@ -34,8 +35,9 @@ const hlsStreamsCache = createSwrCache<HlsStreamItem[]>();
 const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
 const MAX_SUBTITLE_BYTES = 1.5 * 1024 * 1024;
 const MAX_SEGMENT_BYTES = 100 * 1024 * 1024;
+const HLS_IDLE_TIMEOUT_MS = 15_000;
 
-export function createApp() {
+export function createApp({ hlsIdleTimeoutMs = HLS_IDLE_TIMEOUT_MS } = {}) {
   const app = express();
 
   app.disable('x-powered-by');
@@ -221,7 +223,15 @@ export function createApp() {
         }
       }
 
+      // TMDB-based servers number anime by the whole show, not by AniList's separate season entries.
+      const entryId = anilistId ?? Number(externalId);
+      const tmdbEpisode =
+        mediaType === 'anime' && format !== 'MOVIE' && Number.isInteger(entryId)
+          ? await locateAnimeEpisode(entryId, episode, tmdbId)
+          : undefined;
+
       const resolved = resolveEmbedProviders({
+        tmdbEpisode,
         mediaType,
         externalId,
         season,
@@ -373,8 +383,10 @@ export function createApp() {
       }
     }
 
+    // Gives up when the source goes quiet, not after a fixed total: on a slow connection a large
+    // segment takes a long time with nothing wrong.
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    const timeout = setTimeout(() => controller.abort(), hlsIdleTimeoutMs);
     res.on('close', () => controller.abort());
 
     try {
@@ -469,6 +481,7 @@ export function createApp() {
       let sent = 0;
       const limiter = new Transform({
         transform(chunk: Buffer, _enc, cb) {
+          timeout.refresh();
           sent += chunk.length;
           if (sent > MAX_SEGMENT_BYTES) cb(new SafeFetchError('Segment exceeds size limit.'));
           else cb(null, chunk);

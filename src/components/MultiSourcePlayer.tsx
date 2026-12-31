@@ -1779,12 +1779,13 @@ export function MultiSourcePlayer({
           capturedStreams={capturedHlsStreams}
           capturedSubtitles={capturedSubs}
           subtitleLookup={
-            media.tmdbId
+            // Anime seasons are numbered differently on TMDB; null means this one couldn't be matched.
+            media.tmdbId && resolved?.tmdbEpisode !== null
               ? {
-                  tmdbId: media.tmdbId,
+                  tmdbId: resolved?.tmdbEpisode?.tmdbId ?? media.tmdbId,
                   mediaType: media.mediaType === 'anime' && media.format === 'MOVIE' ? 'movie' : media.mediaType,
-                  season,
-                  episode,
+                  season: resolved?.tmdbEpisode?.season ?? season,
+                  episode: resolved?.tmdbEpisode?.episode ?? episode,
                 }
               : null
           }
