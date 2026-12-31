@@ -1,18 +1,28 @@
-import { Readable } from 'node:stream';
+import { PassThrough } from 'node:stream';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-const upstream = vi.hoisted(() => ({ status: 200, type: '', chunks: [] as Buffer[] }));
+// `gapMs` spaces the chunks out; `stall` leaves the response open after them.
+const upstream = vi.hoisted(() => ({ status: 200, type: '', chunks: [] as Buffer[], gapMs: 0, stall: false }));
 
 vi.mock('../security/safeFetch.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../security/safeFetch.js')>()),
-  safeRequest: async (url: string) => ({
-    status: upstream.status,
-    headers: { 'content-type': upstream.type },
-    stream: Readable.from(upstream.chunks, { objectMode: false }),
-    url,
-  }),
+  safeRequest: async (url: string, { signal }: { signal: AbortSignal }) => {
+    const { chunks, gapMs, stall } = upstream;
+    const stream = new PassThrough();
+    void (async () => {
+      for (const chunk of chunks) {
+        await new Promise((resolve) => setTimeout(resolve, gapMs));
+        if (stream.destroyed) return;
+        stream.write(chunk);
+      }
+      if (!stall) stream.end();
+    })();
+    // Aborting a real request destroys its response the same way.
+    signal.addEventListener('abort', () => stream.destroy(new Error('aborted')));
+    return { status: upstream.status, headers: { 'content-type': upstream.type }, stream, url };
+  },
 }));
 
 const { createApp } = await import('../app.js');
@@ -21,7 +31,7 @@ let server: Server;
 let base: string;
 
 beforeAll(async () => {
-  server = createApp().listen(0);
+  server = createApp({ hlsIdleTimeoutMs: 200 }).listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -30,7 +40,7 @@ afterAll(() => {
 });
 
 function relay(path: string, type: string, chunks: Array<string | Buffer>, status = 200) {
-  Object.assign(upstream, { type, status, chunks: chunks.map((c) => Buffer.from(c)) });
+  Object.assign(upstream, { type, status, chunks: chunks.map((c) => Buffer.from(c)), gapMs: 0, stall: false });
   return fetch(`${base}/api/hls/proxy?url=${encodeURIComponent(`https://cdn.example.com/v/${path}`)}`);
 }
 
@@ -60,6 +70,21 @@ describe('HLS relay', () => {
     const res = await relay('video.mp4', 'video/mp4', ['#EXTM3U\nraw'], 206);
     expect(res.status).toBe(206);
     expect(await res.text()).toBe('#EXTM3U\nraw');
+  });
+
+  const slow = (path: string, options: { gapMs: number; stall: boolean }) => {
+    Object.assign(upstream, { type: 'video/mp2t', status: 200, chunks: Array(8).fill(Buffer.alloc(1000, 1)), ...options });
+    return fetch(`${base}/api/hls/proxy?url=${encodeURIComponent(`https://cdn.example.com/v/${path}`)}`);
+  };
+
+  it('finishes a slow segment that takes far longer than the timeout in total', async () => {
+    const res = await slow('slow.ts', { gapMs: 60, stall: false });
+    expect((await res.arrayBuffer()).byteLength).toBe(8000);
+  });
+
+  it('cuts a segment off once the source goes silent', async () => {
+    const res = await slow('stuck.ts', { gapMs: 0, stall: true });
+    await expect(res.arrayBuffer()).rejects.toThrow();
   });
 
   it('still rejects a declared playlist that is not one', async () => {

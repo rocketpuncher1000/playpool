@@ -6,6 +6,7 @@ import type {
   ProviderResolveResponse,
   ProviderStatusResponse,
   ResolvedProvider,
+  TmdbEpisodeRef,
 } from '../../shared/types.js';
 import {
   getAllowedEmbedOrigins,
@@ -26,6 +27,8 @@ export interface ResolveInput {
   anilistId?: number | null;
   format?: string | null;
   customHlsUrl?: string | null;
+  /** Anime seasons: see services/animeSeason.ts. null turns the TMDB-based servers off. */
+  tmdbEpisode?: TmdbEpisodeRef | null;
 }
 
 function validateUrl(url: string | null): string | null {
@@ -40,10 +43,17 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
   const staticAnimeMap =
     mediaType === 'anime' ? ANIME_ID_MAP[Number(input.anilistId ?? externalId)] : undefined;
 
+  const slot = input.tmdbEpisode;
   const tmdbId =
-    input.tmdbId ??
-    staticAnimeMap?.tmdbId ??
-    (mediaType !== 'anime' ? Number(externalId) || null : null);
+    slot === null
+      ? null
+      : (slot?.tmdbId ??
+        input.tmdbId ??
+        staticAnimeMap?.tmdbId ??
+        (mediaType !== 'anime' ? Number(externalId) || null : null));
+  // What the TMDB-based servers are asked for; MAL/AniList servers keep the entry's own numbering.
+  const tvSeason = slot?.season ?? season;
+  const tvEpisode = slot?.episode ?? episode;
 
   const malId = input.malId ?? staticAnimeMap?.malId ?? null;
   const isAnimeMovie =
@@ -59,7 +69,7 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
   if (mediaType === 'movie' && tmdbId) {
     vidlinkUrl = `https://vidlink.pro/movie/${tmdbId}?${themeParams}`;
   } else if (mediaType === 'tv' && tmdbId) {
-    vidlinkUrl = `https://vidlink.pro/tv/${tmdbId}/${season}/${episode}?${themeParams}`;
+    vidlinkUrl = `https://vidlink.pro/tv/${tmdbId}/${tvSeason}/${tvEpisode}?${themeParams}`;
   } else if (mediaType === 'anime') {
     if (isAnimeMovie && tmdbId && audio === 'sub') {
       vidlinkUrl = `https://vidlink.pro/movie/${tmdbId}?${themeParams}`;
@@ -68,7 +78,7 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
     } else if (tmdbId) {
       vidlinkUrl = isAnimeMovie
         ? `https://vidlink.pro/movie/${tmdbId}?${themeParams}`
-        : `https://vidlink.pro/tv/${tmdbId}/${season}/${episode}?${themeParams}`;
+        : `https://vidlink.pro/tv/${tmdbId}/${tvSeason}/${tvEpisode}?${themeParams}`;
     } else {
       vidlinkReason = 'Missing MAL/TMDB mapping for this anime title.';
     }
@@ -80,12 +90,12 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
   if (mediaType === 'movie' && tmdbId) {
     vidsrctoUrl = `https://vidsrc.to/embed/movie/${tmdbId}`;
   } else if (mediaType === 'tv' && tmdbId) {
-    vidsrctoUrl = `https://vidsrc.to/embed/tv/${tmdbId}/${season}/${episode}`;
+    vidsrctoUrl = `https://vidsrc.to/embed/tv/${tmdbId}/${tvSeason}/${tvEpisode}`;
   } else if (mediaType === 'anime') {
     if (tmdbId) {
       vidsrctoUrl = isAnimeMovie
         ? `https://vidsrc.to/embed/movie/${tmdbId}`
-        : `https://vidsrc.to/embed/tv/${tmdbId}/${season}/${episode}`;
+        : `https://vidsrc.to/embed/tv/${tmdbId}/${tvSeason}/${tvEpisode}`;
     } else {
       vidsrctoReason =
         'VidSrc.to requires a TMDB ID mapping. Add TMDB_API_KEY in .env to auto-resolve TMDB IDs for AniList titles.';
@@ -98,12 +108,12 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
   if (mediaType === 'movie' && tmdbId) {
     vidsrcshUrl = `https://vidsrc.sh/embed/movie/${tmdbId}`;
   } else if (mediaType === 'tv' && tmdbId) {
-    vidsrcshUrl = `https://vidsrc.sh/embed/tv/${tmdbId}/${season}/${episode}`;
+    vidsrcshUrl = `https://vidsrc.sh/embed/tv/${tmdbId}/${tvSeason}/${tvEpisode}`;
   } else if (mediaType === 'anime') {
     if (tmdbId) {
       vidsrcshUrl = isAnimeMovie
         ? `https://vidsrc.sh/embed/movie/${tmdbId}`
-        : `https://vidsrc.sh/embed/tv/${tmdbId}/${season}/${episode}`;
+        : `https://vidsrc.sh/embed/tv/${tmdbId}/${tvSeason}/${tvEpisode}`;
     } else {
       vidsrcshReason =
         'VidSrc.sh requires a TMDB ID mapping. Use VidLink for direct AniList/MAL SUB/DUB streaming.';
@@ -116,12 +126,12 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
   if (mediaType === 'movie' && tmdbId) {
     cinesrcUrl = `https://cinesrc.st/embed/movie/${tmdbId}`;
   } else if (mediaType === 'tv' && tmdbId) {
-    cinesrcUrl = `https://cinesrc.st/embed/tv/${tmdbId}?s=${season}&e=${episode}`;
+    cinesrcUrl = `https://cinesrc.st/embed/tv/${tmdbId}?s=${tvSeason}&e=${tvEpisode}`;
   } else if (mediaType === 'anime') {
     if (tmdbId) {
       cinesrcUrl = isAnimeMovie
         ? `https://cinesrc.st/embed/movie/${tmdbId}`
-        : `https://cinesrc.st/embed/tv/${tmdbId}?s=${season}&e=${episode}`;
+        : `https://cinesrc.st/embed/tv/${tmdbId}?s=${tvSeason}&e=${tvEpisode}`;
     } else {
       cinesrcReason =
         'CineSrc requires a TMDB ID mapping. Use VidLink for direct AniList/MAL SUB/DUB streaming.';
@@ -134,12 +144,12 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
   if (mediaType === 'movie' && tmdbId) {
     vidfastUrl = `https://vidfast.vc/movie/${tmdbId}?autoPlay=false&theme=38bdf8`;
   } else if (mediaType === 'tv' && tmdbId) {
-    vidfastUrl = `https://vidfast.vc/tv/${tmdbId}/${season}/${episode}?autoPlay=false&theme=38bdf8`;
+    vidfastUrl = `https://vidfast.vc/tv/${tmdbId}/${tvSeason}/${tvEpisode}?autoPlay=false&theme=38bdf8`;
   } else if (mediaType === 'anime') {
     if (tmdbId) {
       vidfastUrl = isAnimeMovie
         ? `https://vidfast.vc/movie/${tmdbId}?autoPlay=false&theme=38bdf8`
-        : `https://vidfast.vc/tv/${tmdbId}/${season}/${episode}?autoPlay=false&theme=38bdf8`;
+        : `https://vidfast.vc/tv/${tmdbId}/${tvSeason}/${tvEpisode}?autoPlay=false&theme=38bdf8`;
     } else {
       vidfastReason = 'VidFast requires a TMDB ID mapping. Use VidLink for direct MAL SUB/DUB.';
     }
@@ -151,12 +161,12 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
   if (mediaType === 'movie' && tmdbId) {
     twoembedUrl = `https://www.2embed.cc/embed/${tmdbId}`;
   } else if (mediaType === 'tv' && tmdbId) {
-    twoembedUrl = `https://www.2embed.cc/embedtv/${tmdbId}&s=${season}&e=${episode}`;
+    twoembedUrl = `https://www.2embed.cc/embedtv/${tmdbId}&s=${tvSeason}&e=${tvEpisode}`;
   } else if (mediaType === 'anime') {
     if (tmdbId) {
       twoembedUrl = isAnimeMovie
         ? `https://www.2embed.cc/embed/${tmdbId}`
-        : `https://www.2embed.cc/embedtv/${tmdbId}&s=${season}&e=${episode}`;
+        : `https://www.2embed.cc/embedtv/${tmdbId}&s=${tvSeason}&e=${tvEpisode}`;
     } else {
       twoembedReason = '2Embed requires a TMDB ID mapping. Use VidLink for direct MAL SUB/DUB.';
     }
@@ -168,12 +178,12 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
   if (mediaType === 'movie' && tmdbId) {
     vidsrcmeUrl = `https://vidsrc.me/embed/movie?tmdb=${tmdbId}`;
   } else if (mediaType === 'tv' && tmdbId) {
-    vidsrcmeUrl = `https://vidsrc.me/embed/tv?tmdb=${tmdbId}&season=${season}&episode=${episode}`;
+    vidsrcmeUrl = `https://vidsrc.me/embed/tv?tmdb=${tmdbId}&season=${tvSeason}&episode=${tvEpisode}`;
   } else if (mediaType === 'anime') {
     if (tmdbId) {
       vidsrcmeUrl = isAnimeMovie
         ? `https://vidsrc.me/embed/movie?tmdb=${tmdbId}`
-        : `https://vidsrc.me/embed/tv?tmdb=${tmdbId}&season=${season}&episode=${episode}`;
+        : `https://vidsrc.me/embed/tv?tmdb=${tmdbId}&season=${tvSeason}&episode=${tvEpisode}`;
     } else {
       vidsrcmeReason = 'VidSrc.me requires a TMDB ID mapping. Use VidLink for direct MAL SUB/DUB.';
     }
@@ -186,12 +196,12 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
   if (mediaType === 'movie' && tmdbId) {
     vidcoreUrl = `https://vidcore.io/movie/${tmdbId}?${vidcoreParams}`;
   } else if (mediaType === 'tv' && tmdbId) {
-    vidcoreUrl = `https://vidcore.io/tv/${tmdbId}/${season}/${episode}?${vidcoreParams}`;
+    vidcoreUrl = `https://vidcore.io/tv/${tmdbId}/${tvSeason}/${tvEpisode}?${vidcoreParams}`;
   } else if (mediaType === 'anime') {
     if (tmdbId) {
       vidcoreUrl = isAnimeMovie
         ? `https://vidcore.io/movie/${tmdbId}?${vidcoreParams}`
-        : `https://vidcore.io/tv/${tmdbId}/${season}/${episode}?${vidcoreParams}`;
+        : `https://vidcore.io/tv/${tmdbId}/${tvSeason}/${tvEpisode}?${vidcoreParams}`;
     } else {
       vidcoreReason = 'VidCore requires a TMDB ID mapping. Use VidLink for direct MAL SUB/DUB.';
     }
@@ -380,6 +390,12 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
   const validCustomHls =
     input.customHlsUrl && isSafeHlsUrl(input.customHlsUrl) ? input.customHlsUrl : null;
 
+  if (slot === null) {
+    // These are keyed by TMDB numbering, so they'd play another season's episode.
+    const reason = 'Off for this season: its episode numbers couldn’t be matched. Use VidLink or MegaPlay.';
+    for (const p of providers) if (!p.available && p.id !== 'megaplay') p.reason = reason;
+  }
+
   return {
     mediaType,
     externalId,
@@ -387,6 +403,7 @@ export function resolveEmbedProviders(input: ResolveInput): ProviderResolveRespo
     episode,
     audio,
     providers,
+    tmdbEpisode: slot,
     hlsStreamUrl: validCustomHls,
     securityPolicy: {
       allowedEmbedOrigins: getAllowedEmbedOrigins(),
